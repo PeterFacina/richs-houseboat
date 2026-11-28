@@ -1,0 +1,7 @@
+{
+  "pr": 163,
+  "player_facing": true,
+  "bullets": [
+    "Repeated static Deep River scenery now renders in spatial batches to reduce draw calls."
+  ]
+}
