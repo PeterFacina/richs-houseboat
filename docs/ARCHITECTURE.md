@@ -7,6 +7,7 @@ This is a short navigation map, not a complete specification. Source in the curr
 - [project.godot](../godot-cove/project.godot) configures the title scene and GL compatibility rendering; [title_screen.tscn](../godot-cove/title_screen.tscn) is the configured entry scene.
 - The title screen starts [game_world.tscn](../godot-cove/game_world.tscn). [game_world.gd](../godot-cove/game_world.gd) extends [cove.gd](../godot-cove/cove.gd) and coordinates player movement and interaction, vehicles, activities, UI and session setup.
 - [deep_river_map.gd](../godot-cove/deep_river_map.gd) builds the town, land terrain, waterfront, river water and regional map from the [Deep River assets](../godot-cove/deep_river/). The Ottawa River chart, navigation and fish populations have their own systems.
+- [World regions](systems/WORLD-REGIONS.md) documents construction ownership, the reversible full-world path, compatibility landing islands and the future host-authoritative gateway transfer contract.
 - [game_campaign.gd](../godot-cove/game_campaign.gd) integrates boats, regional contracts, Rich's questline and host state. [game_ledger.gd](../godot-cove/game_ledger.gd) persists that shared state and player progression. [multiplayer_session.gd](../godot-cove/multiplayer_session.gd) handles peer identity and transport. [player_notebook.gd](../godot-cove/player_notebook.gd) and [game_menu_theme.gd](../godot-cove/game_menu_theme.gd) support UI across several domains.
 
 ## Choose the relevant guide
@@ -19,6 +20,7 @@ This is a short navigation map, not a complete specification. Source in the curr
 | Camera, contextual interaction, idle poses, dynamic weather | [Gameplay polish](systems/GAMEPLAY-POLISH.md) |
 | XP, jobs, economy and saves | [Progression and economy](systems/PROGRESSION-ECONOMY.md) |
 | Town, roads and vehicles | `deep_river_*.gd`, `marina_car*.gd`, `vehicle_driver.gd` (search actual callers) |
+| Region construction and future travel gateways | [World regions](systems/WORLD-REGIONS.md); `world_region.gd`, `deep_river/regions/*.json` |
 | Residents and pedestrian routes | [Gameplay polish](systems/GAMEPLAY-POLISH.md#deep-river-residents) |
 | Mowing | `lawn_mower.gd`, `shannon_job.gd`, `mowing_routes.gd` |
 | Opt-in Riverside visuals and world grass streaming | [Riverside proof of concept](systems/RIVERSIDE-POC.md); `riverside_grass_surface.gd`, `riverside_world_grass.gd` |

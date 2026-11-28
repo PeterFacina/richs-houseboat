@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "region_id": "deep_river",
+  "coordinate_system": "source_world_metres_xz",
+  "playable_boundary": {
+    "minimum_xz": [14500.0, 10000.0],
+    "maximum_xz": [20500.0, 15800.0]
+  },
+  "compatibility_landing_islands": [
+    {
+      "id": "swisha_contract_landing",
+      "minimum_xz": [2300.0, 3550.0],
+      "maximum_xz": [2650.0, 3970.0],
+      "purpose": "Existing ferry, save, landing and regional contract compatibility only"
+    },
+    {
+      "id": "chalk_river_contract_landing",
+      "minimum_xz": [27350.0, 18480.0],
+      "maximum_xz": [27740.0, 18920.0],
+      "purpose": "Existing ferry, save, landing and regional contract compatibility only"
+    }
+  ],
+  "gateways": [
+    {
+      "id": "road_west_swisha",
+      "mode": "road",
+      "destination_region": "swisha",
+      "status": "reserved_no_trigger",
+      "edge": "west"
+    },
+    {
+      "id": "road_east_chalk_river_labs",
+      "mode": "road",
+      "destination_region": "chalk_river_labs",
+      "status": "reserved_no_trigger",
+      "edge": "east"
+    },
+    {
+      "id": "river_upstream_swisha",
+      "mode": "river",
+      "destination_region": "swisha",
+      "status": "reserved_no_trigger",
+      "edge": "upstream"
+    },
+    {
+      "id": "river_downstream_chalk_river_labs",
+      "mode": "river",
+      "destination_region": "chalk_river_labs",
+      "status": "reserved_no_trigger",
+      "edge": "downstream"
+    }
+  ]
+}

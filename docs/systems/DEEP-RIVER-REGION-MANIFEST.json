@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "region_id": "deep_river",
-  "status": "planning_only_non_destructive",
+  "status": "implemented_runtime_construction_policy",
   "coordinate_system": {
     "engine": "Godot 4.7.2",
     "units": "metres",
@@ -15,7 +15,7 @@
     "maximum_xz": [20500.0, 15800.0],
     "size_metres": [6000.0, 5800.0],
     "area_square_kilometres": 34.8,
-    "approval_required": "Reconcile against the missing boundary screenshot before any production bake."
+    "reconciliation": "The screenshot intent is represented by the generous Deep River envelope proposed in PR #151: town, marina, residential areas, beaches, golf course, forest and an Ottawa River boating buffer remain inside. Exact natural-edge gateway trigger polygons remain a follow-up."
   },
   "authoritative_source": {
     "policy": "Preserve all original geographic arrays, rasters, metadata and generated gameplay sources. This manifest does not crop, move, resample or delete source data.",
@@ -48,7 +48,11 @@
       "Chalk River Laboratories",
       "terrain and forest wholly outside the provisional boundary"
     ],
-    "boundary_policy": "Keep crossing tiles/cells intact for the first bake. Splitting is a later measured optimization, never an implicit destructive crop."
+    "compatibility_islands": [
+      "Small coarse terrain/collision support around the existing Swisha contract landing",
+      "Small coarse terrain/collision support around the existing Chalk River contract landing"
+    ],
+    "boundary_policy": "Keep crossing terrain tiles intact. Regional forest instances are generated only when their source coordinate is inside the playable envelope."
   },
   "measured_inventory": {
     "terrain": {
@@ -88,7 +92,10 @@
     "transfers_implemented": false,
     "streaming_implemented": false,
     "existing_gameplay_changed": false,
-    "intended_first_use": "offline deterministic region bake and validation only"
+    "default_region": "deep_river",
+    "reversible_full_world_argument": "--full-world",
+    "runtime_manifest": "godot-cove/deep_river/regions/deep_river.json",
+    "compatibility_policy": "Existing saves, ferry travel, remote landings and regional contracts retain their source coordinates and small collision-backed landing islands until destination-region transfer replaces them."
   },
   "acceptance_checks": [
     "Original source data hashes remain unchanged.",
