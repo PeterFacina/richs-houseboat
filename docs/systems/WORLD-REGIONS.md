@@ -44,4 +44,19 @@ Godot 4.7.2 Compatibility, 1280 × 720, Performance preset, NVIDIA GTX 1050, war
 
 The tightened final route run reached ready in 43.92 s. Its inventory contained 133 inside/crossing region terrain tiles, three intentional compatibility tiles, and no regional crown/trunk batches wholly outside the playable envelope. Route medians/p95/p99 were 5.41/23.60/37.54 ms stationary, 17.07/51.91/78.24 ms walking, 16.80/59.41/97.41 ms driving and 3.43/10.20/35.60 ms boating. The synthetic routes include first-frame setup stalls and are regression evidence, not a stable-frame-rate claim.
 
+### Post-containment comparison on integrated main
+
+After merging `main` through PR #163, a warm-cache matched pair used Godot 4.7.2 Compatibility at 1280 × 720, Performance preset, the same 120-frame warm-up and 300-frame stationary sample. VSync reported mode `1` in both runs. This is one desktop pair; frame-tail differences are noisy and are not a performance claim.
+
+| Metric | `--full-world` | Contained Deep River | Change |
+| --- | ---: | ---: | ---: |
+| Ready time | 49.59 s | 43.24 s | -6.35 s (-12.8%) |
+| Nodes | 24,928 | 18,100 | -6,828 (-27.4%) |
+| Static RAM | 983.0 MiB | 705.3 MiB | -277.7 MiB (-28.2%) |
+| Reported VRAM | 526.0 MiB | 489.6 MiB | -36.3 MiB (-6.9%) |
+| Draw calls / primitives / objects, median | 1,002 / 1.714 M / 1,340 | 1,000 / 1.698 M / 1,338 | -0.2% / -0.9% / -0.1% |
+| Frame median / p95 / p99 | 5.61 / 27.75 / 51.05 ms | 5.18 / 9.14 / 43.15 ms | single-run sample |
+
+Full-world startup repeated existing GL shader-initialization and source-image load diagnostics but completed with exit code 0 and a valid profile. Regional mode completed without script errors. Containment itself added no constructed world nodes.
+
 The boating fixture completed but exposed an existing `fish_finder.gd` typed-array assignment error when its synthetic route activated the fish finder. This branch does not change that unrelated subsystem. Manual geographic, boundary, host/guest, save-resume and representative control playtests remain required before merge. Regionalization remains a construction/memory/scalability change, not a claim that local frame pacing is solved.
