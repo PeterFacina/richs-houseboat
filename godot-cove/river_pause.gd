@@ -29,6 +29,7 @@ var status: Label
 var quit_dialog: ConfirmationDialog
 var paused_solo := false
 var graphics_option: OptionButton
+var custom_graphics_controls: VBoxContainer
 var sliders: Dictionary = {}
 var fullscreen_button: CheckButton
 var aircraft_invert_pitch: CheckButton
@@ -296,8 +297,16 @@ func build_settings(settings: VBoxContainer) -> void:
 		while graphics.level != index:
 			graphics.advance()
 		if game != null:
-			graphics.apply(game.river, game.eye))
+			graphics.apply(game.river, game.eye)
+		update_custom_graphics_controls())
 	row.add_child(graphics_option)
+	custom_graphics_controls = VBoxContainer.new()
+	custom_graphics_controls.add_theme_constant_override("separation", 5)
+	settings.add_child(custom_graphics_controls)
+	for key: String in Graphics.CUSTOM_DEFAULTS:
+		custom_graphics_slider(key, {"terrain": "Terrain and shoreline", "buildings": "Buildings and scenery",
+			"vegetation": "Vegetation", "props": "Small props", "shadows": "Shadow distance"}[key])
+	update_custom_graphics_controls()
 	var checks := HBoxContainer.new()
 	checks.add_theme_constant_override("separation", MenuTheme.GAP)
 	settings.add_child(checks)
@@ -360,6 +369,33 @@ func slider(parent: Node, title: String, key: String, low: float, high: float, s
 	sliders[key] = control
 
 
+func custom_graphics_slider(key: String, title: String) -> void:
+	var row := HBoxContainer.new()
+	custom_graphics_controls.add_child(row)
+	var label := text(row, title, 15, MIST)
+	label.custom_minimum_size.x = 190
+	var control := HSlider.new()
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.min_value = Graphics.CUSTOM_LIMITS[key][0]
+	control.max_value = Graphics.CUSTOM_LIMITS[key][1]
+	control.step = 50.0
+	control.value = graphics.custom_distances[key]
+	row.add_child(control)
+	var value := text(row, "%d m" % roundi(control.value), 14, TEAL)
+	value.custom_minimum_size.x = 66
+	value.size_flags_horizontal = Control.SIZE_SHRINK_END
+	control.value_changed.connect(func(amount: float):
+		graphics.set_custom_distance(key, amount)
+		value.text = "%d m" % roundi(amount)
+		if game != null and graphics.level == Graphics.NAMES.size() - 1:
+			graphics.apply(game.river, game.eye))
+
+
+func update_custom_graphics_controls() -> void:
+	if is_instance_valid(custom_graphics_controls):
+		custom_graphics_controls.visible = graphics.level == Graphics.NAMES.size() - 1
+
+
 func apply_settings() -> void:
 	preferences.volume = clampf(float(preferences.volume), 0, 1)
 	preferences.sensitivity = clampf(float(preferences.sensitivity), .25, 2.5)
@@ -418,6 +454,7 @@ func open() -> void:
 	elif crew.is_guest():
 		main_menu_button.tooltip_text = "Leave the crew and return to the title screen."
 	graphics_option.select(game.graphics.level)
+	update_custom_graphics_controls()
 	status.text = "Solo trip paused" if game.campaign.crew.mode == "solo" else "Crew session stays live while this menu is open"
 	show()
 	show_page(main_page, "Paused", resume_button)

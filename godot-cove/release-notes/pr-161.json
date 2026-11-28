@@ -1,0 +1,7 @@
+{
+  "pr": 161,
+  "player_facing": true,
+  "bullets": [
+    "Added a Custom graphics preset with separate distances for terrain, buildings, vegetation, props, and shadows."
+  ]
+}

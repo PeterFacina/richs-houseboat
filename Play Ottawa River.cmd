@@ -1,0 +1,10 @@
+@echo off
+setlocal
+set "river_root=%~dp0"
+set "river_engine=%river_root%..\..\build\godot\Godot_v4.7.2-stable_win64.exe"
+if not exist "%river_engine%" (
+    echo Godot 4.7.2 is missing from the shared build\godot folder.
+    pause
+    exit /b 1
+)
+start "" "%river_engine%" --path "%river_root%godot-cove"
