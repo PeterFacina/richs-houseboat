@@ -36,28 +36,60 @@ func run_audit() -> void:
 		await process_frame
 	game.pause_menu.set_fullscreen(false, false)
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-	DisplayServer.window_set_size(resolution)
+	var window := root as Window
+	# Measure the requested physical output resolution. The project defaults to
+	# canvas-item scaling at 1280x720, which otherwise leaves the 3D viewport
+	# rendering at that virtual size while only enlarging the desktop window.
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	window.content_scale_size = Vector2i.ZERO
+	window.size = resolution
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	game.graphics.level = 0
 	game.graphics.apply(game.river, game.eye)
 	paused = false
 	game.set_process(true)
-	game.set_physics_process(true)
-	root.size = resolution
-	DisplayServer.window_set_size(resolution)
+	# Keep the scene and camera stationary while profiling rendering. The player
+	# starts just above uneven terrain and physics can otherwise move the camera
+	# to a different street position during the warm-up and sample frames.
+	game.set_physics_process(false)
+	if args.has("--profile-pose=downtown"):
+		profile_downtown(game)
 	for frame in 10:
 		await process_frame
 	for frame in 120:
 		await process_frame
-	if DisplayServer.window_get_size() != resolution:
-		printerr("AUDIT_REJECTED expected_window=", resolution, " actual_window=", DisplayServer.window_get_size())
+	var viewport_size := root.get_viewport().get_visible_rect().size
+	var vsync_mode := DisplayServer.window_get_vsync_mode()
+	if DisplayServer.window_get_size() != resolution or viewport_size != Vector2(resolution) \
+			or vsync_mode != DisplayServer.VSYNC_DISABLED:
+		printerr("AUDIT_REJECTED expected_window=", resolution, " actual_window=", DisplayServer.window_get_size(),
+			" expected_viewport=", resolution, " actual_viewport=", viewport_size,
+			" expected_vsync=", DisplayServer.VSYNC_DISABLED, " actual_vsync=", vsync_mode)
 		quit(1)
 		return
-	print("AUDIT_SETUP window_size=", root.size, " viewport=", root.get_viewport().get_visible_rect().size,
-		" vsync=", DisplayServer.window_get_vsync_mode(), " msaa=", root.get_viewport().msaa_3d,
+	print("AUDIT_SETUP window_size=", DisplayServer.window_get_size(), " viewport=", viewport_size,
+		" vsync=", vsync_mode, " msaa=", root.get_viewport().msaa_3d,
 		" preset=Performance camera_far=", game.eye.far,
-		" shadow_range=", game.river.landscape_light.directional_shadow_max_distance)
+		" shadow_range=", game.river.landscape_light.directional_shadow_max_distance,
+		" player=", game.player.global_position, " camera=", game.eye.global_position,
+		" forward=", -game.eye.global_basis.z)
 	await sample(game)
 	quit()
+
+
+func profile_downtown(game: Node) -> void:
+	var at := Vector2(17957.0, 13320.0)
+	var look := Vector2(17991.0, 13330.0)
+	var start := Vector3(at.x, game.river.ground_height(at.x, at.y) + 0.10, at.y)
+	var target := Vector3(look.x, game.river.ground_height(look.x, look.y) + 1.0, look.y)
+	game.player.global_position = start
+	game.player.velocity = Vector3.ZERO
+	var heading := target - (start + Vector3.UP * 1.65)
+	game.yaw = atan2(-heading.x, -heading.z)
+	game.pitch = asin(clampf(heading.normalized().y, -1.0, 1.0))
+	game.update_view()
+	game.player.reset_physics_interpolation()
+	print("AUDIT_POSE name=downtown player=", game.player.global_position, " target=", target)
 
 
 func sample(game: Node) -> void:

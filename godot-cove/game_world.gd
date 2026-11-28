@@ -1,6 +1,7 @@
 extends "res://cove.gd"
 
 const DeepRiverMap = preload("res://deep_river_map.gd")
+const StaticWorldBatcher = preload("res://static_world_batcher.gd")
 const Rig = preload("res://fishing_rig.gd")
 const WaterFX = preload("res://fishing_water_fx.gd")
 const Fish = preload("res://river_fish.gd")
@@ -251,6 +252,11 @@ func _ready() -> void:
 	river = DeepRiverMap.new()
 	add_child(river)
 	await river.build(checkpoint)
+	var render_batches := {"boxes": 0, "batches": 0, "draws_saved": 0}
+	if not OS.get_cmdline_user_args().has("--no-world-box-batching"):
+		render_batches = StaticWorldBatcher.batch_boxes(river)
+	if OS.is_debug_build():
+		print("WORLD_RENDER_BATCH ", render_batches)
 	if checkpoint.is_valid():
 		await advance_loading("Preparing the trip")
 	vessel = launch_boat_scene.instantiate() as Boat
