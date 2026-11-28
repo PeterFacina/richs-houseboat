@@ -388,6 +388,8 @@ func _ready() -> void:
 	safety.setup(self)
 	hud.add_child(pause_menu)
 	pause_menu.setup(self)
+	cheats.disable_weather_effects.set_pressed_no_signal(pause_menu.preferences.disable_weather_effects)
+	cheats.disable_weather_effects.toggled.connect(pause_menu.set_weather_effects_disabled)
 	for menu in [pause_menu, notebook, story_offer, campaign.board, campaign.boats_menu]:
 		menu.visibility_changed.connect(update_menu_hud)
 	helicopter = Helicopter.new()
