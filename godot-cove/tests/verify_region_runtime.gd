@@ -30,7 +30,7 @@ func verify() -> void:
 			landing.plot + Vector3.DOWN * 500.0)
 		var hit: Dictionary = game.get_world_3d().direct_space_state.intersect_ray(query)
 		check(not hit.is_empty(), "%s has collision support" % Data.dock_name(index), failures)
-	check(river.region.gateway("road_west_swisha").status == "reserved_no_trigger",
+	check(river.region.gateway("road_west_swisha").status == "unavailable_destination",
 		"unbuilt gateway cannot strand players", failures)
 	if failures.is_empty():
 		print("REGION_RUNTIME_VERIFY PASS terrain=136 landings=5")

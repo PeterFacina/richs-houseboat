@@ -150,6 +150,9 @@ var notebook_mouse_mode := Input.MOUSE_MODE_CAPTURED
 var offer_mouse_mode := Input.MOUSE_MODE_CAPTURED
 var graphics := preload("res://river_graphics.gd").new()
 var teleport_dialog: ConfirmationDialog
+var region_travel_dialog: ConfirmationDialog
+var region_gateway_id := ""
+var region_gateway_cooldown_until := 0.0
 var teleport_destination: ChartDestination
 var can_return_to_boat := false
 var swimming := false
@@ -311,6 +314,7 @@ func _ready() -> void:
 	read_journal()
 	build_story_ui()
 	make_chart()
+	make_region_travel_dialog()
 	stock = Stock.new(river)
 	stock.update(vessel.center)
 	build_fish_finder()
@@ -623,7 +627,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if properties.panel.visible or notebook.visible or story_offer.visible:
 		return
 	if skill_screen.panel.visible or campaign.boats_menu.visible or pause_menu.visible or fish_guide.visible \
-			or teleport_dialog.visible or backpack.inventory.visible or cheats.visible:
+			or teleport_dialog.visible or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
+			or backpack.inventory.visible or cheats.visible:
 		return
 	if flying or mower.rider != null:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F4:
@@ -873,6 +878,7 @@ func _physics_process(delta: float) -> void:
 		update_view()
 	else:
 		move_on_river(delta, (has_input or properties.aiming) and not cabin.busy())
+	update_region_gateway()
 	if mower.rider != null:
 		eye.rotation.x = pitch
 		mower.update_rider_camera(eye)
@@ -1011,6 +1017,7 @@ func _process(delta: float) -> void:
 func menu_blocks_play() -> bool:
 	return notebook.visible or story_offer.visible or properties.panel.visible or skill_screen.panel.visible \
 		or pause_menu.visible or backpack.inventory.visible or cheats.visible or campaign.controls_blocked() \
+		or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 		or (is_instance_valid(quest_debugger) and quest_debugger.panel.visible)
 
 
@@ -1083,6 +1090,7 @@ func can_use_fuel() -> bool:
 
 
 func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
+	var regional_before := player.global_position
 	if campaign.crew.mode != "solo":
 		cheats.flight.button_pressed = false
 		cheats.speed.button_pressed = false
@@ -1114,6 +1122,7 @@ func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
 		var jump_pressed := jump and not jump_was_held
 		jump_was_held = jump
 		walk_on_ground(delta, walk, jump_pressed)
+		enforce_player_region(regional_before)
 		return
 	reset_foot_stance()
 	var current := river.downstream(at, clock) * .35
@@ -1124,6 +1133,7 @@ func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
 	velocity.y = clampf((height - at.y) * 7.0, -2.8, 3.5)
 	player.velocity = player.velocity.lerp(velocity, 1.0 - exp(-delta * 9.0))
 	player.move_and_slide()
+	enforce_player_region(regional_before)
 	if walk.length_squared() > .08 and clock >= next_swim_ripple:
 		next_swim_ripple = clock + .42
 		var stroke := player.global_position - walk.normalized() * .38
@@ -1272,6 +1282,62 @@ func can_board_from_water() -> bool:
 
 func step_vessel(delta: float, rudder: float) -> void:
 	campaign.step_boat(delta, rudder)
+
+
+func enforce_player_region(previous: Vector3) -> void:
+	if river.permits_regional_motion(previous, player.global_position):
+		return
+	player.global_position = previous
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+
+
+func make_region_travel_dialog() -> void:
+	region_travel_dialog = ConfirmationDialog.new()
+	region_travel_dialog.title = "Regional travel"
+	region_travel_dialog.ok_button_text = "Yes"
+	region_travel_dialog.cancel_button_text = "No"
+	MenuTheme.style_confirmation(region_travel_dialog)
+	region_travel_dialog.confirmed.connect(region_travel_confirmed)
+	region_travel_dialog.canceled.connect(func(): region_gateway_cooldown_until = clock + 2.0)
+	add_child(region_travel_dialog)
+
+
+func regional_travel_position() -> Vector3:
+	if marina_cars.active >= 0:
+		return marina_cars.cars[marina_cars.active].global_position
+	if driving or campaign.captain == campaign.crew.my_id():
+		return vessel.center
+	return player.global_position
+
+
+func regional_travel_mode() -> String:
+	return "river" if swimming or driving or campaign.captain == campaign.crew.my_id() else "road"
+
+
+func update_region_gateway() -> void:
+	if river.region.full_world or region_travel_dialog.visible:
+		return
+	var position := regional_travel_position()
+	var gateway := river.region.gateway_near(Vector2(position.x, position.z), regional_travel_mode())
+	if gateway.is_empty():
+		region_gateway_id = ""
+		return
+	var gateway_id := str(gateway.id)
+	if gateway_id == region_gateway_id or clock < region_gateway_cooldown_until:
+		return
+	region_gateway_id = gateway_id
+	var destination := str(gateway.destination_region).replace("_", " ").capitalize()
+	region_travel_dialog.dialog_text = "Travel to %s?" % destination
+	region_travel_dialog.set_meta("destination", destination)
+	region_travel_dialog.popup_centered(Vector2i(410, 150))
+	region_travel_dialog.get_cancel_button().grab_focus()
+
+
+func region_travel_confirmed() -> void:
+	var destination := str(region_travel_dialog.get_meta("destination", "Destination"))
+	notify_angling("%s is not available yet. Turn around to continue in Deep River." % destination, 4.5)
+	region_gateway_cooldown_until = clock + 3.0
 
 
 func interact() -> void:

@@ -42,6 +42,7 @@ func setup(game_world: Node3D, map: Map, river_crew: Node) -> void:
 		car.name = "Car%d" % i
 		add_child(car)
 		car.setup(spec, bay(i * BAY_WIDTH, 0), LOT_ANGLE, river.driving_height, sound)
+		car.boundary_check = river.permits_regional_motion
 		cars.append(car)
 		drivers.append(0)
 	crew.changed.connect(crew_changed)

@@ -4,7 +4,14 @@
   "coordinate_system": "source_world_metres_xz",
   "playable_boundary": {
     "minimum_xz": [14500.0, 10000.0],
-    "maximum_xz": [20500.0, 15800.0]
+    "maximum_xz": [20500.0, 15800.0],
+    "polygon_xz": [
+      [14940.0, 12010.0], [15020.0, 11120.0], [16068.0, 10000.0],
+      [18120.0, 10000.0], [19740.0, 10540.0], [20500.0, 11920.0],
+      [20500.0, 13206.0], [20080.0, 14180.0], [19540.0, 15140.0],
+      [18383.0, 15800.0], [17620.0, 15120.0], [17120.0, 14220.0],
+      [15820.0, 13720.0], [14500.0, 12920.0]
+    ]
   },
   "compatibility_landing_islands": [
     {
@@ -25,29 +32,41 @@
       "id": "road_west_swisha",
       "mode": "road",
       "destination_region": "swisha",
-      "status": "reserved_no_trigger",
-      "edge": "west"
+      "status": "unavailable_destination",
+      "edge": "west",
+      "position_xz": [14962.357, 12021.003],
+      "trigger_radius": 72.0,
+      "inward_xz": [0.86, 0.51]
     },
     {
       "id": "road_east_chalk_river_labs",
       "mode": "road",
       "destination_region": "chalk_river_labs",
-      "status": "reserved_no_trigger",
-      "edge": "east"
+      "status": "unavailable_destination",
+      "edge": "southeast",
+      "position_xz": [18383.0, 15800.0],
+      "trigger_radius": 72.0,
+      "inward_xz": [-0.54, -0.84]
     },
     {
       "id": "river_upstream_swisha",
       "mode": "river",
       "destination_region": "swisha",
-      "status": "reserved_no_trigger",
-      "edge": "upstream"
+      "status": "unavailable_destination",
+      "edge": "upstream",
+      "position_xz": [16068.0, 10000.0],
+      "trigger_radius": 110.0,
+      "inward_xz": [0.0, 1.0]
     },
     {
       "id": "river_downstream_chalk_river_labs",
       "mode": "river",
       "destination_region": "chalk_river_labs",
-      "status": "reserved_no_trigger",
-      "edge": "downstream"
+      "status": "unavailable_destination",
+      "edge": "downstream",
+      "position_xz": [20500.0, 13206.0],
+      "trigger_radius": 110.0,
+      "inward_xz": [-1.0, 0.0]
     }
   ]
 }

@@ -445,8 +445,13 @@ func boat_flow(point: Vector3, time: float) -> Vector3:
 
 
 func can_sail(world: Vector3, minimum_depth := .88) -> bool:
-	return world.distance_squared_to(dam_center) >= dam_clearance_squared and depth_at(world) >= minimum_depth \
+	return region.contains_playable_point(Vector2(world.x, world.z)) \
+		and world.distance_squared_to(dam_center) >= dam_clearance_squared and depth_at(world) >= minimum_depth \
 		and not waterfront.docks.blocks(world) and not lamure.blocks_swim_area(world)
+
+
+func permits_regional_motion(from: Vector3, to: Vector3) -> bool:
+	return region.permits_motion(Vector2(from.x, from.z), Vector2(to.x, to.z))
 
 
 func can_fish(point: Vector3) -> bool:

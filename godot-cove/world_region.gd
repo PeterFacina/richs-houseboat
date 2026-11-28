@@ -8,6 +8,7 @@ const FULL_WORLD_ARGUMENT := "--full-world"
 
 var id: String
 var playable_bounds: Rect2
+var playable_polygon := PackedVector2Array()
 var construction_bounds: Array[Rect2] = []
 var compatibility_bounds: Array[Rect2] = []
 var gateways: Array[Dictionary] = []
@@ -20,6 +21,8 @@ static func load_manifest(path: String) -> WorldRegion:
 	var region := WorldRegion.new()
 	region.id = str(parsed.region_id)
 	region.playable_bounds = _rect(parsed.playable_boundary)
+	for point: Array in parsed.playable_boundary.get("polygon_xz", []):
+		region.playable_polygon.append(Vector2(float(point[0]), float(point[1])))
 	region.construction_bounds.append(region.playable_bounds)
 	for entry: Dictionary in parsed.get("compatibility_landing_islands", []):
 		var bounds := _rect(entry)
@@ -45,6 +48,39 @@ func owns_construction(bounds: Rect2) -> bool:
 
 func owns_playable(bounds: Rect2) -> bool:
 	return full_world or playable_bounds.intersects(bounds, true)
+
+
+func contains_playable_point(point: Vector2) -> bool:
+	if full_world:
+		return true
+	if compatibility_bounds.any(func(bounds: Rect2) -> bool: return bounds.has_point(point)):
+		return true
+	if playable_polygon.size() >= 3:
+		return Geometry2D.is_point_in_polygon(point, playable_polygon)
+	return playable_bounds.has_point(point)
+
+
+func permits_motion(from: Vector2, to: Vector2) -> bool:
+	if full_world or contains_playable_point(to):
+		return true
+	# Permit recovery from legacy saves outside the region, but never movement farther away.
+	if not contains_playable_point(from):
+		return to.distance_squared_to(playable_bounds.get_center()) < from.distance_squared_to(playable_bounds.get_center())
+	return false
+
+
+func gateway_near(point: Vector2, mode: String) -> Dictionary:
+	if full_world:
+		return {}
+	for entry: Dictionary in gateways:
+		if str(entry.get("mode", "")) != mode or not entry.has("position_xz"):
+			continue
+		var raw: Array = entry.position_xz
+		var position := Vector2(float(raw[0]), float(raw[1]))
+		var radius := float(entry.get("trigger_radius", 60.0))
+		if point.distance_squared_to(position) <= radius * radius:
+			return entry
+	return {}
 
 
 func owns_point(point: Vector2) -> bool:

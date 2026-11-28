@@ -4,7 +4,7 @@ Deep River is the default constructed region. The master height, shoreline, char
 
 ## Deep River ownership
 
-`deep_river/regions/deep_river.json` owns the 6,000 × 5,800 m envelope from `(14,500, 10,000)` to `(20,500, 15,800)`. This retains the town, marina, residential districts, Lamure Beach, Riverbank Park, Brockhouse/golf-course area, McAnulty access, surrounding forest and a broad Ottawa River boating area at their original metre coordinates.
+`deep_river/regions/deep_river.json` keeps the 6,000 × 5,800 m construction envelope from `(14,500, 10,000)` to `(20,500, 15,800)`. An irregular playable polygon inside that envelope follows the requested forest, road and river outline while retaining the town, marina, residential districts, Lamure Beach, Riverbank Park, Brockhouse/golf-course area, McAnulty access, surrounding forest and broad Ottawa River boating corridors at their original metre coordinates. The coarse tile apron and full-map far-water/shoreline presentation remain as collision-backed edge support and inexpensive distant scenery; they do not make the apron playable.
 
 `deep_river_map.gd` tests coarse tile footprints before creating meshes or triangle collision. Crossing terrain tiles remain whole so the edge cannot open a collision crack. Regional forest generation additionally tests each source position, so crossing tiles do not populate forest outside the playable envelope. The existing full-map far-water plane and shoreline texture remain as inexpensive geographic context; remote destination landmarks and detailed Swisha terrain are not built.
 
@@ -12,9 +12,11 @@ Two small coarse collision-backed islands remain around the existing Swisha and 
 
 Run with `--full-world` to restore the continuous source-world construction path for rollback and matched profiling.
 
-## Gateway and transfer contract
+## Containment and gateway contract
 
-The manifest reserves west/east road gateways and upstream/downstream river gateways. This milestone does not place triggers or show a prompt, because neither destination region is ready.
+Walking, swimming, host-authoritative cars and the authoritative houseboat all query the same polygon. Movement attempting to leave it is rejected before an entity reaches unconstructed space. Legacy saved positions outside the polygon may move inward, compatibility landing islands remain owned, and `--full-world` bypasses containment and prompts.
+
+The two Highway 17 gateways use surveyed road coordinates: northwest `(14962.357, 12021.003)` toward Swisha and southeast `(18383, 15800)` toward Chalk River. Navigable-channel scans place the upstream river gateway at `(16068, 10000)` and downstream gateway at `(20500, 13206)`. Their trigger radii cover at least two seconds of maximum tested approach speed. Entering once displays a Yes/No prompt. No and unavailable Yes responses use an approach latch/cooldown so remaining near the trigger does not reopen it; the player retains room to turn around. Destination regions remain unavailable, so acceptance never releases the source entity group.
 
 Future gateway flow:
 

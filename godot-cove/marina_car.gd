@@ -6,6 +6,7 @@ const Model = preload("res://marina_car_model.gd")
 var details: Dictionary
 var model: Model
 var ground: Callable
+var boundary_check: Callable
 var speed := 0.0
 var heading := 0.0
 var steer := 0.0
@@ -89,10 +90,17 @@ func drive(delta: float, pedal: float, turning: float, handbrake: bool, occupied
 	if absf(speed) > .01:
 		var travel := Vector3.FORWARD.rotated(Vector3.UP, lerp_angle(heading, next_heading, .5)) * speed * delta
 		var destination := global_position + travel
+		var region_permitted := true
+		if boundary_check.is_valid() and not boundary_check.call(global_position, destination):
+			speed = 0.0
+			blocked = true
+			braking = true
+			region_permitted = false
 		var feet := footprint(destination, next_heading)
 		var elevation := mean_height(feet)
 		var lowest_wheel := minf(minf(feet[0], feet[1]), minf(feet[2], feet[3]))
-		var permitted := lowest_wheel > -.055 and absf(elevation - global_position.y) < .22 + travel.length() * .50
+		var permitted := region_permitted and lowest_wheel > -.055 \
+			and absf(elevation - global_position.y) < .22 + travel.length() * .50
 		var next := Transform3D(ground_basis(next_heading, feet), Vector3(destination.x, elevation, destination.z))
 		if permitted and not test_move(next, Vector3.ZERO, null, .004, true):
 			var contact := move_and_collide(next.origin - global_position, false, .004)
