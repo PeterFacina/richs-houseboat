@@ -33,6 +33,7 @@ var check_in := 0.0
 var shelter_origin := Vector3.INF
 var update_in := 0.0
 var water_exposure := 0.0
+var effects_disabled := false
 var weather_quality := 1.0
 var particle_quality := .7
 var reflection_quality := .75
@@ -42,6 +43,10 @@ var fog_quality := 1.0
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	setup_audio()
+
+
+func create_rain() -> void:
 	rain = GPUParticles3D.new()
 	rain.name = "LocalRain"
 	rain.emitting = false
@@ -68,7 +73,28 @@ func _ready() -> void:
 	rain.draw_pass_1 = drop
 	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rain)
-	setup_audio()
+
+
+func set_effects_disabled(disabled: bool) -> void:
+	if effects_disabled == disabled:
+		return
+	effects_disabled = disabled
+	update_in = 0.0
+	if not disabled:
+		return
+	flash = 0.0
+	thunder_delay = -1.0
+	if rain != null:
+		rain.emitting = false
+		rain.hide()
+		rain.queue_free()
+		rain = null
+		rain_style = null
+	for layer in volumes:
+		layer.stop()
+		layer.volume_db = -80.0
+	if thunder != null:
+		thunder.stop()
 
 
 func setup_audio() -> void:
@@ -145,28 +171,30 @@ func update(game: Node3D, record: Dictionary, minute: float, delta: float) -> vo
 		if next_strike < strike:
 			thunder_delay = -1.0
 		var point: Array = record.get("strike_point", [])
-		if strike >= 0 and next_strike > strike and point.size() == 3 and minute - float(record.get("flash_minute", -1000)) < 2.0:
+		if not effects_disabled and strike >= 0 and next_strike > strike and point.size() == 3 and minute - float(record.get("flash_minute", -1000)) < 2.0:
 			thunder_origin = Vector3(point[0], point[1], point[2])
 			var distance := thunder_origin.distance_to(listener)
 			flash = lerpf(1.0, .22, smoothstep(120.0, 900.0, distance))
 			thunder_delay = distance / 343.0
 		strike = next_strike
 	flash = maxf(0.0, flash - delta * 3.6)
-	game.river.weather_sample = Vector4(sample.x, sample.y, sample.z, sample.w) * weather_quality
-	game.river.weather_flash = flash * weather_quality
+	var visual_quality := 0.0 if effects_disabled else weather_quality
+	var visual_reflections := 0.0 if effects_disabled else reflection_quality
+	game.river.weather_sample = sample * visual_quality
+	game.river.weather_flash = flash * visual_quality
 	game.river.weather_fog_quality = fog_quality
 	update_in -= delta
 	if update_in <= 0.0:
 		update_in = .10
 		game.river.set_water_weather(lerpf(.12, sample.w, game.weather.gameplay_strength),
-			sample.z * fog_quality * weather_quality)
-		RenderingServer.global_shader_parameter_set("river_weather_wet", wet * weather_quality)
-		RenderingServer.global_shader_parameter_set("river_weather_wind", sample.w * weather_quality)
-		RenderingServer.global_shader_parameter_set("river_weather_rain", sample.y * weather_quality)
-		RenderingServer.global_shader_parameter_set("river_weather_reflection", reflection_quality)
+			sample.z * fog_quality * visual_quality)
+		RenderingServer.global_shader_parameter_set("river_weather_wet", wet * visual_quality)
+		RenderingServer.global_shader_parameter_set("river_weather_wind", sample.w * visual_quality)
+		RenderingServer.global_shader_parameter_set("river_weather_rain", sample.y * visual_quality)
+		RenderingServer.global_shader_parameter_set("river_weather_reflection", visual_reflections)
 		for car in game.marina_cars.cars:
-			car.model.paint.roughness = lerpf(.36, .22, wet * weather_quality * reflection_quality)
-			car.model.paint.clearcoat_roughness = lerpf(.29, .13, wet * weather_quality * reflection_quality)
+			car.model.paint.roughness = lerpf(.36, .22, wet * visual_quality * visual_reflections)
+			car.model.paint.clearcoat_roughness = lerpf(.29, .13, wet * visual_quality * visual_reflections)
 	if volumes.is_empty():
 		return
 	var origin: Vector3 = game.eye.global_position
@@ -181,9 +209,13 @@ func update(game: Node3D, record: Dictionary, minute: float, delta: float) -> vo
 	var audio_covered: bool = covered or game.marina_cars.active >= 0 or game.in_aircraft()
 	shelter = lerpf(shelter, float(audio_covered), 1.0 - exp(-delta * 5.0))
 	update_water_audio(game, listener, delta)
+	if effects_disabled:
+		return
 	update_weather_audio(listener, delta)
 	if rain == null:
-		return
+		if DisplayServer.get_name() == "headless":
+			return
+		create_rain()
 	rain.global_position = origin + Vector3.UP * 5.7
 	rain_style.direction = Vector3(sample.w * .38, -1, sample.w * .13).normalized()
 	rain.amount_ratio = clampf(sample.y * particle_quality * weather_quality, 0, 1)

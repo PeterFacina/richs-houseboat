@@ -10,6 +10,8 @@ Players and Big Rich share procedural idle poses for breathing, weight shifts, g
 
 ## Weather and the world clock
 
+**Disable Weather Effects** is available in F2 testing controls and in Pause **Settings**, including for multiplayer guests. The local preference removes the rain emitter, stops rain, wind and thunder audio, and passes clear-weather inputs to the sky, fog and weather material effects. It retains local graphics and audio levels for when effects are turned back on. The host's weather and calendar, physical river waves, and water audio continue to run. The current weather presets have no snow effect.
+
 The host or solo campaign owns all nine weather presets, wetness, transition timing, and lightning. The shared save stores the weather record with the calendar. Existing saves initialize to clear. The reliable join message includes both transition endpoints. Existing ship updates carry the calendar. Reliable weather updates run at about 1 Hz and are also sent when a preset or lightning event changes.
 
 [river_weather.gd](../../godot-cove/river_weather.gd) defines transition weights, preset duration ranges, and transition length in game minutes. Fog is more likely around dawn. The `gameplay_strength` field scales the effects on bite timing, waves, grip, mowing speed, and incidental patrol timing. A strength of zero gives clear-weather gameplay values.

@@ -23,8 +23,10 @@ var preferences := {"volume": .8, "sensitivity": 1.0, "fov": 78.0,
 	"footstep_volume": 1.0, "npc_volume": 1.0, "music_volume": 1.0, "ui_volume": 1.0,
 	"fullscreen": false, "vsync": true, "fps": false, "hand_motion": .65,
 	"camera_smoothing": .55, "head_bob": .35, "weather_quality": 1.0, "particle_quality": .7,
+	"disable_weather_effects": false,
 	"reflection_quality": .75, "fog_quality": 1.0, "water_detail": .5, "toggle_crouch": false, "aircraft_invert_pitch": false}
 var name_field: LineEdit
+var disable_weather_effects: CheckButton
 var status: Label
 var quit_dialog: ConfirmationDialog
 var paused_solo := false
@@ -269,6 +271,11 @@ func build_settings(settings: VBoxContainer) -> void:
 	slider(settings, "Hand motion", "hand_motion", 0, 1, .05)
 	slider(settings, "Camera smoothing", "camera_smoothing", 0, 1, .05)
 	slider(settings, "Head bob", "head_bob", 0, 1, .05)
+	disable_weather_effects = CheckButton.new()
+	disable_weather_effects.text = "Disable Weather Effects"
+	disable_weather_effects.set_pressed_no_signal(preferences.disable_weather_effects)
+	disable_weather_effects.toggled.connect(set_weather_effects_disabled)
+	settings.add_child(disable_weather_effects)
 	slider(settings, "Weather effects", "weather_quality", 0, 1, .25)
 	slider(settings, "Rain particles", "particle_quality", 0, 1, .25)
 	slider(settings, "Weather reflections", "reflection_quality", 0, 1, .25)
@@ -396,6 +403,15 @@ func update_custom_graphics_controls() -> void:
 		custom_graphics_controls.visible = graphics.level == Graphics.NAMES.size() - 1
 
 
+func set_weather_effects_disabled(disabled: bool) -> void:
+	preferences.disable_weather_effects = disabled
+	disable_weather_effects.set_pressed_no_signal(disabled)
+	if game != null:
+		game.cheats.disable_weather_effects.set_pressed_no_signal(disabled)
+		game.weather_fx.set_effects_disabled(disabled)
+	persist()
+
+
 func apply_settings() -> void:
 	preferences.volume = clampf(float(preferences.volume), 0, 1)
 	preferences.sensitivity = clampf(float(preferences.sensitivity), .25, 2.5)
@@ -413,6 +429,7 @@ func apply_settings() -> void:
 		game.camera_motion.smoothing = clampf(preferences.camera_smoothing, 0, 1)
 		game.camera_motion.bob_amount = clampf(preferences.head_bob, 0, 1)
 		game.weather_fx.weather_quality = clampf(preferences.weather_quality, 0, 1)
+		game.weather_fx.set_effects_disabled(preferences.disable_weather_effects)
 		game.weather_fx.particle_quality = clampf(preferences.particle_quality, 0, 1)
 		game.weather_fx.reflection_quality = clampf(preferences.reflection_quality, 0, 1)
 		game.weather_fx.fog_quality = clampf(preferences.fog_quality, 0, 1)

@@ -4,6 +4,7 @@ signal dismissed
 signal test_cash_requested
 
 var flight: CheckButton
+var disable_weather_effects: CheckButton
 var speed: CheckButton
 var speed_scale: HSlider
 var solo_rows: VBoxContainer
@@ -58,6 +59,9 @@ func _ready() -> void:
 	test_cash.text = "Add Test Cash"
 	test_cash.pressed.connect(func(): test_cash_requested.emit())
 	solo_rows.add_child(test_cash)
+	disable_weather_effects = CheckButton.new()
+	disable_weather_effects.text = "Disable Weather Effects"
+	rows.add_child(disable_weather_effects)
 	var close := Button.new()
 	close.text = "Resume   F2"
 	close.pressed.connect(func(): dismissed.emit())
