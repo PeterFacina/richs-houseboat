@@ -1,0 +1,8 @@
+{
+  "pr": 162,
+  "player_facing": true,
+  "bullets": [
+    "Deep River now loads as its own playable region while keeping the town, marina, beaches, golf course, forests and boating water at their original scale.",
+    "Existing regional landings, contracts and saves remain compatible, with a reversible full-world fallback for testing."
+  ]
+}
