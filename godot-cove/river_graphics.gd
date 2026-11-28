@@ -16,6 +16,7 @@ const RANGES := {
 	"regional_trunk": [320.0, 510.0, 750.0],
 	"building_shell": [1700.0, 2950.0, 5650.0],
 	"building_detail": [170.0, 320.0, 650.0],
+	"static_prop": [170.0, 320.0, 650.0],
 }
 const CUSTOM_DEFAULTS := {
 	"terrain": 8700.0,
@@ -107,6 +108,8 @@ func custom_range(kind: String) -> float:
 	if kind == "building_shell":
 		return custom_distances.buildings
 	if kind == "building_detail":
+		return custom_distances.props
+	if kind == "static_prop":
 		return custom_distances.props
 	if VEGETATION_KINDS.has(kind):
 		return RANGES[kind][2] * custom_distances.vegetation / RANGES["regional_crown"][2]
