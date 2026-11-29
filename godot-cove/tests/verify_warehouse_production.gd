@@ -49,17 +49,9 @@ func exercise() -> void:
 	var build: Node = game.properties
 	var market = game.warehouse_market
 	var ledger: Ledger = game.campaign.ledger
-	var site := Warehouse.new()
-	site.property_id = "test_production"
-	site.property_name = "Production test"
-	site.price = 350
-	site.floor_bounds = Rect2(-16, -9, 32, 18)
-	site.sale_position = Vector3(18.5, 0, 7.2)
-	game.add_child(site)
-	site.position = Vector3(18500, 220, 13800)
-	build.register_site(site)
+	var site: Warehouse = build.sites.mcanulty_freight
 	game.boarded = false
-	ledger.set_wallet_cents(100000)
+	ledger.set_wallet_cents(1000000)
 	game.player.global_position = site.to_global(Vector3(14.8, .15, 8.3))
 	game.campaign.request(build.ACTION, [site.property_id, "supply", "seed"])
 	check(market.market().inventory.is_empty(), "Unowned supply purchase")
@@ -101,20 +93,37 @@ func exercise() -> void:
 	await physics_frame
 	build.perform(game.campaign.crew.my_id(), [site.property_id, "physical_water", "2,2"])
 	check(build.state_for(site).items["2,2"].plant.water == 85.0, "Host rejects watering without equipped gear")
-	game.equip_gear(game.backpack.shortcuts[can_slot])
+	game.open_backpack()
+	game.backpack.select_gear(game.Backpack.WATERING_CAN)
+	game.backpack.equip_button.pressed.emit()
+	check(game.backpack.equipped == game.backpack.shortcuts[can_slot] and not build.interact(),
+		"Backpack equips the assigned watering can and blocks competing world input")
+	game.close_backpack()
+	game.player.global_position = site.to_global(Vector3(14.8, .15, 8.3))
+	build.perform(game.campaign.crew.my_id(), [site.property_id, "physical_water", "2,2"])
+	check(build.state_for(site).items["2,2"].plant.water == 85.0, "Host rejects watering outside tool reach")
+	aim_at_planter(game, feet, planter)
 	var ready: Dictionary = build.focused_plant(site)
 	check(ready.get("action") == "water", "Watering can activates the contextual action")
 	use_planter(game)
 	build.update_tool_view(.30)
 	check(build.tool_view.visible and build.tool_models.can.visible and absf(build.tool_view.rotation.z) > .3,
 		"Accepted watering displays the animated held can")
-	check(game.capture_crew_pose().get("warehouse_tool") == "can", "Watering animation is included in the crew pose")
+	var watering_pose: Dictionary = game.capture_crew_pose()
+	check(watering_pose.get("warehouse_tool") == "can", "Watering animation is included in the crew pose")
 	check(build.state_for(site).items["2,2"].plant.water == 100.0, "Watering restores the existing water condition")
+	var action_age: float = build.action_age
+	build.perform(game.campaign.crew.my_id(), [site.property_id, "physical_water", "2,2"])
+	check(build.action_age == action_age, "Watering again at full condition has no effect")
 	await capture("watering")
 	game.equip_gear(game.Backpack.FERTILIZER)
 	use_planter(game)
 	check(build.state_for(site).items["2,2"].plant.feed == 100.0 and market.market().inventory.feed == 2,
 		"Fertilizing updates nutrients and consumes one bag")
+	build.update_tool_view(.25)
+	check(build.tool_view.visible and build.tool_models.feed.visible and absf(build.tool_view.rotation.z) > .3,
+		"Accepted fertilizing displays the animated fertilizer bag")
+	await capture("fertilizer")
 	build.perform(game.campaign.crew.my_id(), [site.property_id, "physical_feed", "2,2"])
 	check(market.market().inventory.feed == 2, "Repeat fertilizing preserves inventory and condition")
 	var saved := Ledger.new()
@@ -197,7 +206,7 @@ func exercise() -> void:
 		"Trade stock, relationship and history survive save and load")
 	var profile: Dictionary = game.campaign.progression_for(game.campaign.crew.my_id())
 	check(int(profile.get("xp", 0)) >= 120, "Harvest and sales grant Universal XP")
-	await exercise_network(game, site)
+	await exercise_network(game, site, watering_pose)
 	print("Warehouse production, sales, orders, persistence and ENet passed: ", not failed)
 	quit(1 if failed else 0)
 
@@ -218,7 +227,19 @@ func until(predicate: Callable) -> bool:
 	return predicate.call()
 
 
-func exercise_network(game: Node3D, site: Node3D) -> void:
+func send_guest_pose(host: Crew, guest: Crew, at: Vector3, animation := {}) -> bool:
+	var deadline := Time.get_ticks_msec() + 6500
+	while Time.get_ticks_msec() < deadline:
+		guest.pose.rpc_id(1, at, 0.0, false, animation)
+		await create_timer(.08).timeout
+		var sample: Dictionary = host.poses.get(guest.my_id(), {})
+		var position: Vector3 = sample.get("at", Vector3.INF)
+		if position.distance_to(at) < .05 and sample.get("animation", {}).get("warehouse_tool", "") == animation.get("warehouse_tool", ""):
+			return true
+	return false
+
+
+func exercise_network(game: Node3D, site: Node3D, watering_pose: Dictionary) -> void:
 	var campaign = game.campaign
 	var host: Crew = campaign.crew
 	var market = game.warehouse_market
@@ -280,8 +301,7 @@ func exercise_network(game: Node3D, site: Node3D) -> void:
 	guest.order.rpc_id(1, market.ACTION, sale)
 	check(await until(func() -> bool: return not results.is_empty()), "Host responds to a sale without a nearby pose")
 	check(not market.market().customers.has("tyler"), "Host rejects a remote sale without proximity")
-	guest.pose.rpc_id(1, expected, 0.0, false, {})
-	check(await until(func() -> bool: return host.poses.has(guest.my_id())), "Host receives the guest pose")
+	check(await send_guest_pose(host, guest, expected), "Host receives the guest pose")
 	guest.order.rpc_id(1, market.ACTION, ["talk", 1])
 	guest.order.rpc_id(1, market.ACTION, ["talk", 1])
 	check(await until(func() -> bool:
@@ -291,8 +311,12 @@ func exercise_network(game: Node3D, site: Node3D) -> void:
 		"Resident contacts are private to the acting profile")
 	var planter: Vector3 = site.to_global(site.tile_center(Rect2i(2, 2, 1, 1)))
 	var plant_feet := planter + Vector3(-1.55, .15, .15)
-	guest.pose.rpc_id(1, plant_feet, 0.0, false, {})
-	check(await until(func() -> bool: return host.last_pose(guest.my_id()).get("at") == plant_feet), "Guest approaches the planter")
+	check(await send_guest_pose(host, guest, plant_feet, watering_pose),
+		"Guest approaches the planter and transmits the watering can pose")
+	host.tick(.016, game.player, false, game.yaw, game.capture_crew_pose, game.clock, game.eye.global_position)
+	var avatar: Node3D = host.avatars.get(guest.my_id())
+	check(avatar != null and avatar.warehouse_models.has("can") and avatar.warehouse_models.can.visible,
+		"The host avatar renders the visitor's watering can")
 	for supply in ["seed", "soil", "feed"]:
 		guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "supply", supply])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_plant", "2,2"])
@@ -310,8 +334,7 @@ func exercise_network(game: Node3D, site: Node3D) -> void:
 	check(effects.count("water") == 1 and effects.count("feed") == 1
 		and int(market.market().inventory.get("feed", 0)) == 0 and int(snapshots.back().warehouse_trade.inventory.get("feed", 0)) == 0,
 		"Host applies each successful tool action once")
-	guest.pose.rpc_id(1, expected, 0.0, false, {})
-	check(await until(func() -> bool: return host.last_pose(guest.my_id()).get("at") == expected), "Guest returns to the customer")
+	check(await send_guest_pose(host, guest, expected), "Guest returns to the customer")
 	results.clear()
 	var cash: int = campaign.ledger.wallet_cents()
 	guest.order.rpc_id(1, market.ACTION, sale)

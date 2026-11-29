@@ -882,7 +882,8 @@ func focused_plant(site: Node3D) -> Dictionary:
 	else:
 		var condition := Production.condition(item.plant, float(game.campaign.ledger.state.work_minutes))
 		var stage := Production.stage(condition.growth)
-		prompt = "%s  ·  Water %d%%  ·  Nutrients %d%%" % [Production.STAGES[stage], condition.water, condition.feed]
+		prompt = "%s  ·  Water %d%%  ·  Nutrients %d%%  ·  Health %d%%" % [
+			Production.STAGES[stage], condition.water, condition.feed, condition.health]
 		if tool == "can" and condition.water < 90.0:
 			action = "water"
 			prompt += "  ·  %s Water" % interact_key()
@@ -901,7 +902,9 @@ func focused_plant(site: Node3D) -> Dictionary:
 
 func plant_in_reach(site: Node3D, id: String, item: Dictionary, person: Dictionary, peer: int) -> bool:
 	var at: Vector3 = person.at
-	var origin := at + Vector3.UP * (1.58 - clampf(float(person.get("animation", {}).get("eye_drop", 0.0)), 0.0, 1.0))
+	var origin := at + Vector3.UP * (1.58 - clampf(float(person.get("eye_drop", 0.0)), 0.0, 1.0))
+	if peer == game.campaign.crew.my_id():
+		origin = game.eye.global_position
 	var target: Vector3 = site.to_global(site.tile_center(Warehouse.tile_bounds(item)) + Vector3.UP * .32)
 	if origin.distance_to(target) > PLANT_REACH + .25:
 		return false
@@ -952,8 +955,9 @@ func update_tool_view(delta: float) -> void:
 		tool_models[name].visible = name == tool
 	if not tool_view.visible:
 		return
-	tool_view.position = Vector3(.22 - weight * .12, -.25 + weight * .04, -.44 - weight * .13)
-	tool_view.rotation = Vector3(-weight * .28, 2.4, -weight * 1.04)
+	tool_view.position = Vector3(.22 - weight * .12, -.17 + weight * .04, -.53 - weight * .12)
+	var shake := sin(action_age * TAU * 6.0) * weight * .12 if active_action == "feed" else 0.0
+	tool_view.rotation = Vector3(-weight * .28, 2.4 + shake, -weight * 1.04)
 	PlantTools.Hands.align(tool_hands[0], Vector3(-.12, -.09, .02), Basis(Vector3.UP, .9), "carry")
 	PlantTools.Hands.align(tool_hands[1], Vector3(-.08 if tool == "can" else .065, .065, .025), Basis(Vector3.UP, -.5), "hold")
 

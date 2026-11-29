@@ -592,9 +592,10 @@ func refresh() -> void:
 		cards[slot].add_theme_stylebox_override("panel", style)
 		var caption := gear_name(gear)
 		icons[slot].update_icon(caption.to_lower(), MenuTheme.MUTED if gear == NONE else MenuTheme.BLUE)
-		slot_labels[slot].text = caption if gear != NONE else ""
+		var slot_caption := "Can" if gear == WATERING_CAN else ("Feed" if gear == FERTILIZER else caption)
+		slot_labels[slot].text = slot_caption if gear != NONE else ""
 		var shortcut := shortcut_buttons[slot]
-		shortcut.text = "%s\n%s" % [key, caption]
+		shortcut.text = "%s\n%s" % [key, slot_caption]
 		shortcut.set_pressed_no_signal(gear == selected)
 		shortcut.tooltip_text = "Assign %s to slot %s" % [gear_name(selected).to_lower(), key]
 	for gear: int in gear_buttons:
