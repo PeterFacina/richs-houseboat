@@ -1,0 +1,208 @@
+extends SceneTree
+
+const Ledger = preload("res://game_ledger.gd")
+const Road = preload("res://deep_river_roads.gd")
+const Shop = preload("res://hardware_shop.gd")
+const Crew = preload("res://multiplayer_session.gd")
+var failures := 0
+
+
+func _initialize() -> void:
+	call_deferred("exercise")
+
+
+func check(condition: bool, message: String) -> void:
+	if not condition:
+		failures += 1
+		push_error(message)
+
+
+func exercise() -> void:
+	if not "houseboat-hardware-" in OS.get_user_data_dir().to_lower() or FileAccess.file_exists(Ledger.SAVE):
+		quit(2)
+		return
+	var game = load("res://game_world.tscn").instantiate()
+	root.add_child(game)
+	game.set_physics_process(false)
+	game.set_process_input(false)
+	game.set_process_unhandled_input(false)
+	if root.focus_exited.is_connected(game.pause_menu.release_cursor):
+		root.focus_exited.disconnect(game.pause_menu.release_cursor)
+	if game.pause_menu.visible:
+		game.pause_menu.close()
+	var site: Node3D = game.river.hardware
+	var shop: Shop = game.hardware_shop
+	var ledger: Ledger = game.campaign.ledger
+	await physics_frame
+	await physics_frame
+	for minutes: int in [480, 1049, 5 * 1440 + 540, 5 * 1440 + 1019]:
+		check(Shop.is_open(minutes), "Store should be open at minute %d" % minutes)
+	for minutes: int in [479, 1050, 5 * 1440 + 539, 5 * 1440 + 1020, 6 * 1440 + 600]:
+		check(not Shop.is_open(minutes), "Store should be closed at minute %d" % minutes)
+	for lane: int in site.DRIVEWAYS:
+		for z: int in [-79, -75, -73, -69, -58, -46]:
+			var at: Vector3 = site.to_global(Vector3(lane, 0, z))
+			var elevation: float = game.river.ground_height(at.x, at.z)
+			at.y = elevation
+			var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 2, at - Vector3.UP, Road.ROAD_LAYER)
+			var hit := site.get_world_3d().direct_space_state.intersect_ray(ray)
+			check(not hit.is_empty(), "Vehicle surface continuity at lane %d, depth %d" % [lane, z])
+	verify_drive(game, site, -12, -52.0)
+	verify_drive(game, site, 26, -20.0)
+	check(game.chart.waypoints.has(game.ChartDestination.HARDWARE) and game.chart.waypoints[game.ChartDestination.HARDWARE].world == site.gps,
+		"Notebook and GPS point into Home Hardware parking")
+	game.open_chart()
+	game.chart.select_waypoint(game.ChartDestination.HARDWARE)
+	game.chart.travel_button.pressed.emit()
+	check(game.hardware_guidance and not game.notebook.visible, "Notebook selection sets the active GPS target")
+	await capture(game, site, "exterior", Vector3(-6, 2.25, -60), Vector3(9, 2.9, -30))
+	await capture(game, site, "overhead", Vector3(-21, 92, -95), Vector3(20, 0, -13))
+	await capture(game, site, "lumber-yard", Vector3(24, 2.1, 53), Vector3(46, 1.8, 66))
+	await capture(game, site, "interior", Vector3(0, 1.67, -26), Vector3(.6, 1.68, 21))
+	var vestibule: Vector3 = site.to_global(Vector3(0, .04, -28.9))
+	var outdoor: Vector3 = site.to_global(Vector3(0, .04, -31.3))
+	site.advance(1.0, outdoor, false)
+	check(site.door_open == 0.0, "Closed store blocks the exterior entrance")
+	site.advance(1.0, vestibule, false)
+	check(site.door_open == 1.0, "Closed store opens the door for an exiting player")
+	site.advance(1.0, outdoor, true)
+	check(site.door_open == 1.0, "Open store admits an arriving player")
+	game.player.global_position = outdoor
+	game.player.reset_physics_interpolation()
+	for frame in 55:
+		await physics_frame
+		game.player.velocity = site.global_basis.z * 3.0 + Vector3.DOWN * 1.7
+		game.player.move_and_slide()
+	check(site.to_local(game.player.global_position).z > -29.5, "Player collision crosses the open threshold")
+	var buyer: Vector3 = site.to_global(Vector3(5.65, .04, -27.05))
+	game.player.global_position = buyer
+	game.eye.look_at(site.to_global(Vector3(5.7, 1.57, -24.4)))
+	ledger.set_wallet_cents(20000)
+	ledger.state.work_minutes = 480.0
+	check(game.campaign.local_interact() and shop.panel.visible, "Checkout opens the shop through normal interaction")
+	var timber: int = ledger.state.wood
+	shop.cart = {"can": 1, "soil": 2, "crate": 1, "wood": 1}
+	shop.refresh()
+	await capture_frame("checkout")
+	shop.review()
+	check(shop.confirmation.visible, "Checkout requires confirmation")
+	shop.confirmation.get_ok_button().pressed.emit()
+	check(ledger.wallet_cents() == 15600 and int(shop.inventory().get("soil", 0)) == 2
+		and ledger.state.wood == timber + 10 and game.backpack.gear_available(game.Backpack.WATERING_CAN), "Cart charges once and updates existing inventory and hotbar")
+	shop.close()
+	game.campaign.request(shop.ACTION, {"can": 1, "soil": 3})
+	check(ledger.wallet_cents() == 15600 and int(shop.inventory().get("soil", 0)) == 2, "Invalid cart makes no partial changes")
+	ledger.state.work_minutes = 6.0 * 1440 + 700
+	game.campaign.request(shop.ACTION, {"soil": 1})
+	check(int(shop.inventory().get("soil", 0)) == 2, "Host rejects a purchase after closing")
+	ledger.state.work_minutes = 480.0
+	var loaded := Ledger.new()
+	check(loaded.load_file() and int(loaded.state.warehouse_trade.inventory.crate) == 1, "Purchased equipment survives reload")
+	var depot: Node3D = game.properties.sites.walker_works
+	ledger.state.properties[depot.property_id] = {"owned": true, "stock": 0, "items": {}}
+	game.player.global_position = depot.to_global(Vector3(1.9, .05, 1.9))
+	game.campaign.request(game.properties.ACTION, [depot.property_id, "place", ["crate", 0, 0, false]])
+	check(ledger.state.properties[depot.property_id].items.has("0,0")
+		and int(shop.inventory().get("crate", 0)) == 0 and ledger.wallet_cents() == 15600,
+		"Build Mode consumes the purchased crate without charging again")
+	await verify_guest(game, buyer)
+	print("Home Hardware site, shopping, stock, hours, GPS and ENet passed: ", failures == 0)
+	quit(1 if failures else 0)
+
+
+func verify_drive(game: Node3D, site: Node3D, lane: int, destination: float) -> void:
+	var car = game.marina_cars.cars[0]
+	var previous: Transform3D = car.global_transform
+	var previous_heading: float = car.heading
+	var start: Vector3 = site.to_global(Vector3(lane, 0, -79))
+	car.heading = site.rotation.y + PI
+	var wheels: PackedFloat32Array = car.footprint(start, car.heading)
+	start.y = car.mean_height(wheels)
+	car.global_transform = Transform3D(car.ground_basis(car.heading, wheels), start)
+	car.speed = 0.0
+	for frame in 620:
+		car.drive(1.0 / 60.0, .67, 0.0, false, true)
+		if site.to_local(car.global_position).z >= destination:
+			break
+	var reached: float = site.to_local(car.global_position).z
+	check(reached >= destination, "Car lane %d stopped at %.2f before %.2f (blocked=%s)" % [lane, reached, destination, car.blocked])
+	car.speed = 0.0
+	car.heading = previous_heading
+	car.global_transform = previous
+
+
+func capture(game: Node3D, site: Node3D, file: String, position: Vector3, target: Vector3) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	game.player.global_position = site.to_global(position - Vector3.UP * 1.58)
+	game.eye.look_at(site.to_global(target))
+	await capture_frame(file)
+
+
+func capture_frame(file: String) -> void:
+	var directory := OS.get_environment("HOUSEBOAT_HARDWARE_CAPTURES")
+	if directory.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	await process_frame
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(directory.path_join(file + ".png"))
+
+
+func until(condition: Callable) -> bool:
+	var deadline := Time.get_ticks_msec() + 6500
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	return condition.call()
+
+
+func verify_guest(game: Node3D, buyer: Vector3) -> void:
+	var campaign = game.campaign
+	var host: Crew = campaign.crew
+	var branch := Node.new()
+	branch.name = "HardwareGuest"
+	root.add_child(branch)
+	var api := SceneMultiplayer.new()
+	api.root_path = branch.get_path()
+	set_multiplayer(api, branch.get_path())
+	var world := Node.new()
+	world.name = game.name
+	branch.add_child(world)
+	var proxy := Node.new()
+	proxy.name = campaign.name
+	world.add_child(proxy)
+	var guest := Crew.new()
+	guest.name = host.name
+	guest.boat = game.vessel
+	guest.local_profile = "hardware_guest".md5_text()
+	guest.progression_secret = "hardware_guest_secret".sha256_text().left(32)
+	proxy.add_child(guest)
+	var snapshots: Array[Dictionary] = []
+	var responses: Array[String] = []
+	guest.state_received.connect(func(data: Dictionary, _dock: int, _captain: int, _rev: int): snapshots.append(data))
+	guest.result_received.connect(func(message: String, code: int, _boat: bool):
+		if code == Shop.RESULT: responses.append(message))
+	host.changed.disconnect(game.marina_cars.crew_changed)
+	host.requested.disconnect(campaign.remote_request)
+	host.requested.connect(func(peer: int, action: String, value: Variant):
+		if action == "connected":
+			host.share_state.rpc_id(peer, campaign.snapshot_for(peer), campaign.dock, campaign.captain, campaign.revision)
+			host.enter_river.rpc_id(peer, campaign.initial_ship_packet())
+		else:
+			campaign.remote_request(peer, action, value))
+	host.host("Hardware host")
+	host.start_session()
+	guest.join("Hardware guest", "127.0.0.1")
+	if await until(func() -> bool: return guest.started and not snapshots.is_empty()):
+		guest.order.rpc_id(1, Shop.ACTION, {"soil": 1})
+		check(await until(func() -> bool: return responses.size() == 1), "Guest receives remote rejection")
+		var deadline := Time.get_ticks_msec() + 6500
+		while not host.poses.has(guest.my_id()) and Time.get_ticks_msec() < deadline:
+			guest.pose.rpc_id(1, buyer, 0.0, false, {})
+			await create_timer(.08).timeout
+		guest.order.rpc_id(1, Shop.ACTION, {"soil": 1})
+		check(await until(func() -> bool: return (int(snapshots.back().warehouse_trade.inventory.get("soil", 0)) == 3
+			and responses.size() == 2)), "A guest purchase updates host and replicated inventory")
+	else:
+		check(false, "ENet guest connects")
+	guest.stop()
+	host.stop()

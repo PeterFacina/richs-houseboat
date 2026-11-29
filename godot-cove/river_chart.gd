@@ -244,8 +244,8 @@ func make_sidebar(parent: HBoxContainer) -> void:
 
 
 func add_waypoint(id: int, caption: String, pin_text: String, title: String, description: String,
-		world_position: Vector3, offset: Vector2, tint: Color, is_boat := false, region := 1) -> void:
-	var icon := MenuTheme.dot_texture(tint, 13)
+		world_position: Vector3, offset: Vector2, tint: Color, is_boat := false, region := 1, marker_icon: Texture2D = null, travel_caption := "Travel") -> void:
+	var icon := marker_icon if marker_icon != null else MenuTheme.dot_texture(tint, 13)
 	var list_button := waypoint_button(caption, tint, icon, 34)
 	destinations.add_child(list_button)
 	destinations.move_child(list_button, destinations.get_child_count() - 3)
@@ -261,7 +261,7 @@ func add_waypoint(id: int, caption: String, pin_text: String, title: String, des
 	leader.add_child(dot)
 	waypoints[id] = {"list": list_button, "pin": pin, "leader": leader, "dot": dot, "tint": tint,
 		"world": world_position, "offset": offset, "title": title, "description": description,
-		"region": region}
+		"region": region, "travel_caption": travel_caption}
 	if is_boat:
 		boat_id = id
 		set_return_available(false)
@@ -501,7 +501,7 @@ func update_selection() -> void:
 		var waypoint: Dictionary = waypoints[selected]
 		detail_title.text = waypoint.title
 		detail_text.text = waypoint.description
-		travel_button.text = "Return to boat" if selected == boat_id else "Travel"
+		travel_button.text = "Return to boat" if selected == boat_id else waypoint.travel_caption
 
 
 func set_status(message: String) -> void:

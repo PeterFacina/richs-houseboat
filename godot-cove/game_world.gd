@@ -43,7 +43,7 @@ const SWIM_ENTRY_DEPTH := 1.16
 const SWIM_EXIT_DEPTH := .95
 const SWIM_FEET_DEPTH := 1.22
 enum Fishing { READY, CASTING, WAITING, BITE, FIGHT, RETRIEVING, NET_READY, LANDING, DISPLAY, RELEASING }
-enum ChartDestination { MARINA, SWISHA, CHALK_RIVER, LAMURE, BOAT, PINE, BIRCH, CAMP, HELIPAD, CEMETERY, SKI, YARD }
+enum ChartDestination { MARINA, SWISHA, CHALK_RIVER, LAMURE, BOAT, PINE, BIRCH, CAMP, HELIPAD, CEMETERY, SKI, YARD, HARDWARE }
 const TELEPORT_NAMES := {
 	ChartDestination.MARINA: "Deep River Marina",
 	ChartDestination.SWISHA: "Swisha Dam",
@@ -97,6 +97,7 @@ var cabin: Cabin
 var trophy: Trophy
 var properties := preload("res://property_management.gd").new()
 var resident_messages := preload("res://resident_messages.gd").new()
+var hardware_shop := preload("res://hardware_shop.gd").new()
 var warehouse_market := preload("res://warehouse_market.tscn").instantiate()
 var skill_screen := preload("res://progression_screen.tscn").instantiate()
 var campaign: Campaign
@@ -168,6 +169,7 @@ var teleport_destination: ChartDestination
 var can_return_to_boat := false
 var swimming := false
 var target_index := -1
+var hardware_guidance := false
 var rod_pressed := false
 var interact_pressed := false
 var tennis: TennisMatch
@@ -360,8 +362,11 @@ func _ready() -> void:
 		quest_debugger.setup(self, campaign)
 	add_child(properties)
 	properties.setup(self)
+	backpack.set_warehouse_stock(campaign.ledger.state.warehouse_trade.inventory)
 	add_child(warehouse_market)
 	warehouse_market.setup(self)
+	add_child(hardware_shop)
+	hardware_shop.setup(self)
 	resident_messages.setup(self)
 	for site: Node3D in river.property_sites:
 		properties.register_site(site)
@@ -578,6 +583,11 @@ func _input(event: InputEvent) -> void:
 	if properties.panel.visible:
 		properties.build_input(event)
 		return
+	if hardware_shop.panel.visible:
+		if event.is_action_pressed(&"ui_cancel") and not hardware_shop.confirmation.visible:
+			hardware_shop.close()
+			get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(warehouse_market.panel) and warehouse_market.panel.visible:
 		return
 	if is_instance_valid(campaign) and campaign.boats_menu.visible:
@@ -602,6 +612,10 @@ func _input(event: InputEvent) -> void:
 		if skill_screen.panel.visible:
 			return
 	if pause_menu.visible:
+		return
+	if backpack.inventory.visible and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+		close_backpack()
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE \
 			and not teleport_dialog.visible and not menu_blocks_play():
@@ -690,13 +704,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif event.physical_keycode == KEY_F4:
 				change_draw_distance()
 		return
-	if properties.panel.visible or warehouse_market.panel.visible or notebook.visible or story_offer.visible:
+	if properties.panel.visible or hardware_shop.panel.visible or warehouse_market.panel.visible or notebook.visible or story_offer.visible:
 		return
 	if skill_screen.panel.visible or campaign.boats_menu.visible or pause_menu.visible or fish_guide.visible \
 			or teleport_dialog.visible or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 			or backpack.inventory.visible or cheats.visible:
 		return
 	var context := control_context()
+	if event is InputEventJoypadButton and event.pressed and context in [Backpack.ControlContext.FOOT, Backpack.ControlContext.FISHING] and not aboard() and play_input():
+		match event.button_index:
+			JOY_BUTTON_X:
+				interact_pressed = true
+				return
+			JOY_BUTTON_Y:
+				open_backpack()
+				return
+			JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
+				cycle_hotbar(-1 if event.button_index == JOY_BUTTON_LEFT_SHOULDER else 1)
+				return
 	if context in [Backpack.ControlContext.FLIGHT, Backpack.ControlContext.MOWING]:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F4:
 			change_draw_distance()
@@ -753,6 +778,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_1, KEY_2, KEY_3, KEY_4:
 				var place := int(event.physical_keycode - KEY_1)
 				if chart.visible and place < river.meta.places.size():
+					set_hardware_guidance(false)
 					target_index = place
 				return
 			KEY_R:
@@ -855,6 +881,13 @@ func _physics_process(delta: float) -> void:
 	var idle_interrupted := interact_pressed or rod_pressed or pen_use_pressed or pen_drop_pressed
 	campaign.run_shortcuts(has_input and not flying and mower.rider == null and marina_cars.active < 0)
 	has_input = play_input()
+	if has_input and not Input.get_connected_joypads().is_empty() and control_context() in [Backpack.ControlContext.FOOT, Backpack.ControlContext.FISHING] and not aboard():
+		var pad := Input.get_connected_joypads()[0]
+		var look := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
+		if look.length() > .18:
+			yaw -= look.x * delta * 2.4
+			pitch = clampf(pitch - look.y * delta * 2.1, -1.38, 1.38)
+			update_view()
 	update_ignition(delta, has_input)
 	var use_cabin: bool = has_input and not flying and mower.rider == null and marina_cars.active < 0 and aboard() and not vessel.skiff and not driving and absf(vessel.speed) <= 1.20
 	use_cabin = use_cabin and not campaign.marina_fuel.is_local_holder()
@@ -1021,6 +1054,8 @@ func _physics_process(delta: float) -> void:
 	update_tennis(delta, has_input and get_window().has_focus())
 	camera_motion.update(eye, player, delta, camera_mode(),
 		ground_motion.length() if grounded_motion else 0.0, sprint_blend, crouch_camera_blend)
+	river.hardware.advance(delta, player.global_position, hardware_shop.open_now())
+	hardware_shop.advance()
 	update_hud()
 	if not tennis.active:
 		campaign.mark_world()
@@ -1110,8 +1145,9 @@ func tennis_reset_player(at: Vector3, toward: Vector3) -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(campaign) or not is_instance_valid(rig.fists):
 		return
-	var fists_raised := fists_available()
-	var empty_handed := backpack.equipped == Backpack.NONE and not menu_blocks_play() and hands_available()
+	var warehouse_hands := properties.has_tool_pose()
+	var fists_raised := fists_available() and not warehouse_hands
+	var empty_handed := backpack.equipped == Backpack.NONE and not warehouse_hands and not menu_blocks_play() and hands_available()
 	var visual_clock := clock + Engine.get_physics_interpolation_fraction() / float(Engine.physics_ticks_per_second)
 	var pace := ground_motion.length() if grounded_motion else 0.0
 	rig.update_hands(delta, visual_clock, empty_handed or fists_raised, fists_raised,
@@ -1119,7 +1155,7 @@ func _process(delta: float) -> void:
 
 
 func menu_blocks_play() -> bool:
-	return phone.opened or chart.visible or fish_guide.visible or notebook.visible or story_offer.visible or properties.panel.visible or (is_instance_valid(warehouse_market.panel) and warehouse_market.panel.visible) or skill_screen.panel.visible \
+	return phone.opened or chart.visible or fish_guide.visible or notebook.visible or story_offer.visible or properties.panel.visible or hardware_shop.panel.visible or (is_instance_valid(warehouse_market.panel) and warehouse_market.panel.visible) or skill_screen.panel.visible \
 		or pause_menu.visible or backpack.inventory.visible or cheats.visible or campaign.controls_blocked() \
 		or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 		or (is_instance_valid(quest_debugger) and quest_debugger.panel.visible)
@@ -1157,6 +1193,20 @@ func close_backpack() -> void:
 		Input.mouse_mode = backpack_mouse_mode
 
 
+func cycle_hotbar(direction: int) -> void:
+	var start := backpack.shortcuts.find(backpack.equipped)
+	if start < 0:
+		start = -1 if direction > 0 else 0
+	for step in range(1, backpack.shortcuts.size() + 1):
+		var slot := posmod(start + step * direction, backpack.shortcuts.size())
+		var gear: int = backpack.shortcuts[slot]
+		if gear == Backpack.NONE or not backpack.gear_available(gear):
+			continue
+		backpack.flash_slot(slot)
+		equip_gear(Backpack.NONE if gear == backpack.equipped else gear)
+		return
+
+
 func equip_gear(gear: int) -> void:
 	if gear == backpack.equipped or (cabin.busy() and (gear == Backpack.PEN or backpack.equipped == Backpack.PEN)):
 		return
@@ -1169,7 +1219,11 @@ func equip_gear(gear: int) -> void:
 			return
 		release_line()
 	standing_idle.tick(0.0, false, false)
+	var old_warehouse_tool: String = Backpack.WAREHOUSE_GEAR.get(backpack.equipped, "")
+	var warehouse_tool: String = Backpack.WAREHOUSE_GEAR.get(gear, "")
 	backpack.set_equipped(gear)
+	if old_warehouse_tool != warehouse_tool:
+		campaign.request(properties.ACTION, ["", "equip_tool", warehouse_tool])
 	if is_instance_valid(campaign.crew) and not campaign.story.repair_tool().is_empty():
 		var tool := campaign.story.repair_tool() if gear == Backpack.REPAIR else ""
 		campaign.request(RichStory.ACTION, [RichStory.NPC_ID, "", "tool:" + tool])
@@ -1195,6 +1249,11 @@ func can_use_fuel() -> bool:
 
 
 func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
+	if play_input() and not Input.get_connected_joypads().is_empty() and control_context() in [Backpack.ControlContext.FOOT, Backpack.ControlContext.FISHING] and not aboard():
+		var pad := Input.get_connected_joypads()[0]
+		var stick := Vector3(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X), 0, Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
+		if stick.length() > .18:
+			walk = (walk + stick.rotated(Vector3.UP, yaw)).limit_length(1.0)
 	var regional_before := player.global_position
 	if campaign.crew.mode != "solo":
 		cheats.flight.button_pressed = false
@@ -2245,6 +2304,7 @@ func capture_crew_pose() -> Dictionary:
 	if in_aircraft(): data.seat = "heli"
 	data.merge(cabin.visual_packet(), true)
 	data.merge(campaign.crewplay.hand_packet(), true)
+	data.merge(properties.hand_packet(), true)
 	if rig.visible:
 		data.rod_pose = eye.global_transform.affine_inverse() * rig.rod.global_transform
 		data.rod_crank = rig.reel_angle
@@ -2402,6 +2462,7 @@ func notebook_input(event: InputEvent) -> void:
 	elif chart.visible and key in [KEY_1, KEY_2, KEY_3, KEY_4]:
 		var place := int(key - KEY_1)
 		if place < river.meta.places.size():
+			set_hardware_guidance(false)
 			target_index = place
 	else:
 		return
@@ -2569,6 +2630,9 @@ func make_waypoints() -> void:
 	chart.add_waypoint(ChartDestination.SKI, "Mount Martin / ski trail", "Mount Martin",
 		"Mount Martin / ski trail", "Arrive at the trail toward Grouse Park.",
 		regions.ski, Vector2(-166, 41), Color("#526d4d"))
+	chart.add_waypoint(ChartDestination.HARDWARE, "Home Hardware", "Home Hardware", "Home Hardware Building Centre",
+		"Highway 17 West · Customer parking", river.hardware.gps, Vector2(-83, -36), Color("#ae292e"), false, 1,
+		MenuTheme.icon("pack"), "Set GPS")
 	chart.add_waypoint(ChartDestination.BOAT, "Return to boat", "Boat",
 		"Return to boat", "Rejoin the boat at its current position.",
 		vessel.center, Vector2.ZERO, MenuTheme.BLUE, true)
@@ -2605,7 +2669,17 @@ func teleport_blocker() -> String:
 	return ""
 
 
+func set_hardware_guidance(enabled: bool) -> void:
+	hardware_guidance = enabled
+	chart.waypoints[ChartDestination.HARDWARE].travel_caption = "Clear GPS" if enabled else "Set GPS"
+
+
 func ask_to_teleport(destination: ChartDestination) -> void:
+	if destination == ChartDestination.HARDWARE:
+		set_hardware_guidance(not hardware_guidance)
+		target_index = -1
+		close_chart()
+		return
 	var blocker := teleport_blocker()
 	chart.set_status(blocker)
 	if not blocker.is_empty():
@@ -2897,7 +2971,9 @@ func update_hud() -> void:
 			elif can_mount_mower():
 				instruction.text = "E  Mount lawn mower"
 	if play_input() and clock >= note_until and mower.rider == null and marina_cars.active < 0:
-		var property_hint: String = properties.hint()
+		var property_hint: String = hardware_shop.hint()
+		if property_hint.is_empty():
+			property_hint = properties.hint()
 		if not property_hint.is_empty():
 			instruction.text = property_hint
 		else:
@@ -2909,11 +2985,14 @@ func update_hud() -> void:
 		if not fuel_hint.is_empty():
 			instruction.text = fuel_hint
 	var meetup := resident_messages.own_meetup()
-	backpack.waypoint.visible = (target_index >= 0 or not meetup.is_empty()) and not piloting
+	backpack.waypoint.visible = (hardware_guidance or target_index >= 0 or not meetup.is_empty()) and not piloting
 	if backpack.waypoint.visible:
 		var target: Vector3
 		var destination: String
-		if meetup.is_empty():
+		if hardware_guidance:
+			target = river.hardware.gps
+			destination = "Home Hardware"
+		elif meetup.is_empty():
 			target = river.point(target_index)
 			destination = river.meta.places[target_index].name
 		else:

@@ -351,6 +351,7 @@ func local_interact() -> bool:
 		if not gate.is_empty():
 			request("houseboat_gate", gate)
 			return true
+	if game.hardware_shop.interact(): return true
 	if game.properties.interact(): return true
 	if game.helicopter.interact(): return true
 	if story.interact(): return true
@@ -1029,6 +1030,9 @@ func tell(peer: int, text: String, at_site := -2, to_boat := false) -> void:
 
 
 func receive_result(text: String, at_site: int, to_boat: bool) -> void:
+	if at_site == game.hardware_shop.RESULT:
+		game.hardware_shop.report(text)
+		return
 	if at_site == game.warehouse_market.RESULT:
 		game.warehouse_market.report(text)
 		return
@@ -1069,6 +1073,7 @@ func receive_result(text: String, at_site: int, to_boat: bool) -> void:
 
 func changed(persist := true) -> void:
 	game.phone.sync_resident_phone()
+	game.backpack.set_warehouse_stock(ledger.state.warehouse_trade.inventory)
 	houseboat.set_modern_design(ledger.state.get("modern_houseboat", false))
 	story.sync_world()
 	if houseboat.restoration_model != null:
@@ -1177,6 +1182,9 @@ func add_test_cash() -> void:
 func perform(peer: int, action: String, value: Variant) -> void:
 	if action == game.resident_messages.ACTION:
 		game.resident_messages.perform(peer, value)
+		return
+	if action == game.hardware_shop.ACTION:
+		game.hardware_shop.perform(peer, value)
 		return
 	if action == game.warehouse_market.ACTION:
 		game.warehouse_market.perform(peer, value)
@@ -2028,6 +2036,7 @@ func sync_guest(data: Dictionary, new_dock: int, new_captain: int, change: int) 
 	ledger.state = data
 	game.phone.sync_resident_phone()
 	if previous_trade != data.warehouse_trade:
+		game.backpack.set_warehouse_stock(data.warehouse_trade.inventory)
 		game.phone.refresh_customer_orders()
 	story.normalize()
 	select_craft(data.craft, maxi(new_dock, 0))

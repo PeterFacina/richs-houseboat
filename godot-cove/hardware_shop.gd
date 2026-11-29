@@ -1,0 +1,353 @@
+extends CanvasLayer
+
+const ThemeKit = preload("res://game_menu_theme.gd")
+const Site = preload("res://deep_river_hardware.gd")
+const Warehouse = preload("res://warehouse_property.gd")
+const Production = preload("res://warehouse_production.gd")
+const ACTION := "hardware_purchase"
+const RESULT := -42
+const MATERIAL_BUNDLES := {"wood": ["Timber bundle", 10, 10], "parts": ["Hardware pack", 10, 5]}
+const CATALOG := {
+	"can": ["Lawn & garden", "A reusable watering can for garden maintenance.", 1],
+	"soil": ["Lawn & garden", "A bag of potting soil for planters.", 99],
+	"feed": ["Lawn & garden", "Plant feed for garden maintenance.", 99],
+	"crate": ["Storage", "A sturdy utility crate. Place it from the warehouse catalog.", 20],
+	"rack": ["Storage", "A steel storage rack. Place it from the warehouse catalog.", 20],
+	"bench": ["Workshop", "A worktable with a timber top. Place it from the warehouse catalog.", 20],
+	"wood": ["Building supplies", "Ten timber units for existing construction projects.", 999],
+	"parts": ["Building supplies", "Five general parts for existing work orders.", 999],
+}
+
+var game: Node
+var panel := Control.new()
+var products: VBoxContainer
+var category: OptionButton
+var summary: Label
+var status: Label
+var checkout: Button
+var confirmation := ConfirmationDialog.new()
+var cart := {}
+var pending := false
+var displayed_wallet := -1
+var displayed_open := false
+var old_mouse := Input.MOUSE_MODE_CAPTURED
+
+
+static func is_open(minutes: float) -> bool:
+	var day := posmod(floori(minutes / 1440.0), 7)
+	var time := fposmod(minutes, 1440.0)
+	if day == 6:
+		return false
+	if day == 5:
+		return time >= 540.0 and time < 1020.0
+	return time >= 480.0 and time < 1050.0
+
+
+static func product_name(id: String) -> String:
+	if MATERIAL_BUNDLES.has(id):
+		return str(MATERIAL_BUNDLES[id][0])
+	return str(Warehouse.GOODS[id].name) if Warehouse.GOODS.has(id) else str(Production.SUPPLIES[id][0])
+
+
+static func cost(id: String) -> int:
+	if MATERIAL_BUNDLES.has(id):
+		return int(MATERIAL_BUNDLES[id][1])
+	return int(Warehouse.GOODS[id].cost) if Warehouse.GOODS.has(id) else int(Production.SUPPLIES[id][1])
+
+
+func setup(world: Node) -> void:
+	game = world
+	layer = 10
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.theme = ThemeKit.get_theme()
+	var shade := ColorRect.new()
+	shade.color = Color("#14202bbb")
+	panel.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	panel.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", ThemeKit.box(ThemeKit.CREAM, Color("#a92f36"), 13, 18))
+	card.custom_minimum_size = Vector2(770, 475)
+	center.add_child(card)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 10)
+	card.add_child(stack)
+	var bar := HBoxContainer.new()
+	stack.add_child(bar)
+	var heading := ThemeKit.text("HOME HARDWARE", 34, Color("#a92f36"), true)
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.add_child(heading)
+	var close_button := ThemeKit.button("Close", &"Button", "back")
+	close_button.pressed.connect(close)
+	bar.add_child(close_button)
+	stack.add_child(ThemeKit.text("Building Centre  ·  Morgan, checkout", 17, ThemeKit.NAVY, true))
+	category = OptionButton.new()
+	for entry in ["All departments", "Lawn & garden", "Storage", "Workshop", "Building supplies"]:
+		category.add_item(entry)
+	category.item_selected.connect(func(_index: int): rebuild_products())
+	stack.add_child(category)
+	var split := HBoxContainer.new()
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_theme_constant_override("separation", 18)
+	stack.add_child(split)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(490, 288)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.add_child(scroll)
+	products = VBoxContainer.new()
+	products.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(products)
+	var aside := VBoxContainer.new()
+	aside.custom_minimum_size.x = 205
+	split.add_child(aside)
+	aside.add_child(ThemeKit.text("Your cart", 23, ThemeKit.NAVY, true))
+	summary = ThemeKit.text("", 16, ThemeKit.NAVY)
+	summary.custom_minimum_size.x = 205
+	summary.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	aside.add_child(summary)
+	var reset := ThemeKit.button("Clear cart")
+	reset.pressed.connect(func(): cart.clear(); refresh())
+	aside.add_child(reset)
+	checkout = ThemeKit.button("Review purchase", &"MainAction")
+	checkout.pressed.connect(review)
+	aside.add_child(checkout)
+	status = ThemeKit.text("", 16, ThemeKit.NAVY)
+	stack.add_child(status)
+	confirmation.title = "Confirm purchase"
+	confirmation.ok_button_text = "Buy items"
+	ThemeKit.style_confirmation(confirmation)
+	confirmation.confirmed.connect(submit)
+	panel.add_child(confirmation)
+	panel.hide()
+
+
+func rebuild_products() -> void:
+	for item in products.get_children():
+		products.remove_child(item)
+		item.queue_free()
+	for id: String in CATALOG:
+		if category.selected > 0 and CATALOG[id][0] != category.get_item_text(category.selected):
+			continue
+		var row := HBoxContainer.new()
+		row.custom_minimum_size.y = 72
+		products.add_child(row)
+		var portrait := ProductIcon.new()
+		portrait.kind = id
+		row.add_child(portrait)
+		var details := VBoxContainer.new()
+		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(details)
+		details.add_child(ThemeKit.text("%s  ·  $%d" % [product_name(id), cost(id)], 19, ThemeKit.NAVY, true))
+		var caption := ThemeKit.text(CATALOG[id][1], 15, ThemeKit.NAVY)
+		caption.custom_minimum_size.x = 240
+		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		details.add_child(caption)
+		var quantity := SpinBox.new()
+		quantity.min_value = 1.0
+		quantity.max_value = minf(20.0, CATALOG[id][2])
+		quantity.custom_minimum_size.x = 63
+		row.add_child(quantity)
+		var add := ThemeKit.button("Add")
+		add.pressed.connect(add_items.bind(id, quantity))
+		row.add_child(add)
+
+
+func add_items(id: String, quantity: SpinBox) -> void:
+	var limit := quantity_limit(id)
+	var amount := mini(limit, int(cart.get(id, 0)) + int(quantity.value))
+	if amount > 0:
+		cart[id] = amount
+	status.text = "That item is already at its limit." if limit == 0 else ""
+	refresh()
+
+
+func inventory() -> Dictionary:
+	return game.campaign.ledger.state.warehouse_trade.inventory
+
+
+func quantity_limit(id: String) -> int:
+	if MATERIAL_BUNDLES.has(id):
+		var current := int(game.campaign.ledger.state.get(id, 0))
+		return clampi(floori(float(int(CATALOG[id][2]) - current) / int(MATERIAL_BUNDLES[id][2])), 0, 20)
+	return clampi(int(CATALOG[id][2]) - int(inventory().get(id, 0)), 0, 20)
+
+
+func total() -> int:
+	var cents := 0
+	for id: String in cart:
+		cents += cost(id) * 100 * int(cart[id])
+	return cents
+
+
+func refresh() -> void:
+	var lines := PackedStringArray()
+	for id: String in cart:
+		lines.append("%d × %s" % [cart[id], product_name(id)])
+	if lines.is_empty():
+		lines.append("Your cart is empty.")
+	var wallet: int = game.campaign.ledger.wallet_cents()
+	summary.text = "\n".join(lines) + "\n\nTotal  $%.2f\nAvailable  $%.2f" % [total() / 100.0, wallet / 100.0]
+	displayed_wallet = wallet
+	displayed_open = open_now()
+	checkout.disabled = pending or cart.is_empty() or total() > wallet or not displayed_open
+
+
+func advance() -> void:
+	if not panel.visible:
+		return
+	if not eligible(game.player.global_position):
+		close()
+	elif displayed_open != open_now() or displayed_wallet != game.campaign.ledger.wallet_cents():
+		if not open_now():
+			confirmation.hide()
+			status.text = "The store has closed. Come back during opening hours."
+		refresh()
+
+
+func open_now() -> bool:
+	return is_open(float(game.campaign.ledger.state.work_minutes))
+
+
+func eligible(at: Vector3) -> bool:
+	var local: Vector3 = game.river.hardware.to_local(at)
+	return absf(local.x - Site.CHECKOUT.x) < 3.5 and local.z > -29.95 and local.z < -24.65 and absf(local.y) < 1.0
+
+
+func focused() -> bool:
+	return game.hands_available() and eligible(game.player.global_position) and game.campaign.aiming(
+		game.river.hardware.to_global(Site.CHECKOUT + Vector3.UP * 1.57), 6.0, .52)
+
+
+func hint() -> String:
+	if not focused():
+		return ""
+	return "E  Shop with Morgan" if open_now() else "Home Hardware is closed"
+
+
+func interact() -> bool:
+	if not focused():
+		return false
+	if not open_now():
+		report("Closed. Monday–Friday 8:00–5:30, Saturday 9:00–5:00.")
+		return true
+	old_mouse = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	pending = false
+	status.text = ""
+	panel.show()
+	rebuild_products()
+	refresh()
+	category.grab_focus()
+	return true
+
+
+func close() -> void:
+	confirmation.hide()
+	panel.hide()
+	Input.mouse_mode = old_mouse
+
+
+func review() -> void:
+	refresh()
+	if checkout.disabled:
+		return
+	confirmation.dialog_text = "Buy the items in your cart for $%.2f?" % (total() / 100.0)
+	confirmation.popup_centered()
+	confirmation.get_cancel_button().grab_focus()
+
+
+func submit() -> void:
+	if pending or cart.is_empty():
+		return
+	pending = true
+	refresh()
+	game.campaign.request(ACTION, cart.duplicate())
+
+
+func report(message: String) -> void:
+	pending = false
+	if message.begins_with("Purchased"):
+		cart.clear()
+	if panel.visible:
+		status.text = message
+		refresh()
+	else:
+		game.notify_angling(message, 3.5)
+
+
+func perform(peer: int, request: Variant) -> void:
+	var campaign = game.campaign
+	if campaign.crew.is_guest():
+		return
+	var person: Dictionary = campaign.actor(peer)
+	if person.is_empty() or person.get("onboard", true) or not eligible(person.at) or game.marina_cars.drivers.has(peer):
+		campaign.tell(peer, "Go to the checkout counter to purchase.", RESULT)
+		return
+	if not open_now():
+		campaign.tell(peer, "The store is closed.", RESULT)
+		return
+	if not request is Dictionary or request.is_empty() or request.size() > CATALOG.size():
+		campaign.tell(peer, "The cart is empty or invalid.", RESULT)
+		return
+	var stock := inventory()
+	var cents := 0
+	for id: Variant in request:
+		var quantity: Variant = request[id]
+		if not id is String or not CATALOG.has(id) or not quantity is int or quantity < 1 or quantity > 20:
+			campaign.tell(peer, "The cart contains an invalid item or quantity.", RESULT)
+			return
+		if quantity > quantity_limit(id):
+			campaign.tell(peer, "A shared inventory limit changed. Review your cart.", RESULT)
+			return
+		cents += cost(id) * 100 * quantity
+	var available: int = campaign.ledger.wallet_cents()
+	if available < cents:
+		campaign.tell(peer, "Available funds changed. Review your cart.", RESULT)
+		return
+	for id: String in request:
+		if MATERIAL_BUNDLES.has(id):
+			campaign.ledger.state[id] = int(campaign.ledger.state.get(id, 0)) + int(request[id]) * int(MATERIAL_BUNDLES[id][2])
+		else:
+			Production.adjust(stock, id, int(request[id]))
+	campaign.ledger.set_wallet_cents(available - cents)
+	campaign.changed()
+	campaign.tell(peer, "Purchased items for $%.2f." % (cents / 100.0), RESULT)
+
+
+class ProductIcon extends Control:
+	var kind := ""
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(56, 58)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		draw_rect(Rect2(2, 6, 48, 48), Color("#dfdfd3"))
+		var wood := Color("#ad895f")
+		var metal := Color("#4a5a58")
+		match kind:
+			"can":
+				draw_rect(Rect2(13, 23, 23, 18), Color("#438074"))
+				draw_arc(Vector2(19, 24), 8, PI, TAU, 14, metal, 2.5, true)
+				draw_line(Vector2(32, 32), Vector2(45, 20), metal, 4.0, true)
+			"feed", "soil":
+				draw_colored_polygon(PackedVector2Array([Vector2(15, 16), Vector2(36, 16), Vector2(40, 44), Vector2(12, 44)]), wood)
+				draw_rect(Rect2(17, 25, 18, 11), Color("#658159") if kind == "feed" else Color("#69513c"))
+			"wood":
+				for i in 3:
+					draw_rect(Rect2(10 + i * 4, 36 - i * 6, 31, 4), wood.lightened(i * .10))
+			"parts":
+				for i in 3:
+					draw_circle(Vector2(16 + i * 11, 32 - i * 3), 5.0, metal, false, 2.5, true)
+			"crate":
+				draw_rect(Rect2(12, 22, 29, 19), wood)
+				for y in [27, 32, 37]:
+					draw_line(Vector2(13, y), Vector2(40, y), metal, .8)
+			"bench", "rack":
+				for x in [12, 40]:
+					draw_rect(Rect2(x, 17, 3, 28), metal)
+				for y in ([19, 29, 39] if kind == "rack" else [24]):
+					draw_rect(Rect2(11, y, 33, 4), wood)

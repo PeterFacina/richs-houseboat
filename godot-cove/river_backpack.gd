@@ -10,6 +10,10 @@ const FISTS := -1
 const ROD := 0
 const REPAIR := 1
 const PEN := 2
+const WATERING_CAN := 3
+const FERTILIZER := 4
+const SEEDS := 5
+const WAREHOUSE_GEAR := {WATERING_CAN: "can", FERTILIZER: "feed", SEEDS: "seed"}
 const Restoration = preload("res://houseboat_restoration.gd")
 const HOTBAR_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7]
 const SLOT_WIDTH := 57
@@ -21,6 +25,7 @@ const SEAFOAM := Color("#8ce3cc")
 
 var quest_items: Label
 
+var warehouse_gear := {}
 var equipped := NONE
 var selected := ROD
 var shortcuts: Array[int] = [ROD, NONE, NONE, NONE, NONE, NONE, FISTS]
@@ -366,6 +371,11 @@ func build_inventory() -> void:
 	selected_hover.set_border_width_all(2)
 	add_gear(gear_row, ROD)
 	add_gear(gear_row, FISTS)
+	add_gear(gear_row, WATERING_CAN)
+	add_gear(gear_row, FERTILIZER)
+	add_gear(gear_row, SEEDS)
+	for gear: int in WAREHOUSE_GEAR:
+		gear_buttons[gear].hide()
 	add_gear(gear_row, REPAIR)
 	add_gear(gear_row, PEN)
 	gear_buttons[REPAIR].hide()
@@ -420,10 +430,36 @@ func set_quest_items(count: int) -> void:
 
 
 func set_warehouse_stock(stock: Dictionary) -> void:
+	var gear_changed := false
+	for gear: int in WAREHOUSE_GEAR:
+		var available := int(stock.get(WAREHOUSE_GEAR[gear], 0)) > 0
+		if available == bool(warehouse_gear.get(gear, false)):
+			continue
+		warehouse_gear[gear] = available
+		gear_buttons[gear].visible = available
+		if available and not shortcuts.has(gear):
+			var open_slot := shortcuts.find(NONE)
+			if open_slot >= 0:
+				shortcuts[open_slot] = gear
+		if not available:
+			var slot := shortcuts.find(gear)
+			if slot >= 0:
+				shortcuts[slot] = NONE
+			if equipped == gear:
+				equip_requested.emit(NONE)
+			if selected == gear:
+				selected = FISTS
+		gear_changed = true
+	if gear_changed:
+		refresh()
+		reveal_hotbar()
 	var summary := PackedStringArray()
 	for id: String in WarehouseProduction.SUPPLIES:
 		if int(stock.get(id, 0)) > 0:
 			summary.append("%s ×%d" % [WarehouseProduction.SUPPLIES[id][0], stock[id]])
+	for id: String in ["crate", "rack", "bench"]:
+		if int(stock.get(id, 0)) > 0:
+			summary.append("%s ×%d" % [preload("res://warehouse_property.gd").GOODS[id].name, stock[id]])
 	for grade in WarehouseProduction.GRADES.size():
 		for category in ["raw", "pack"]:
 			var key := WarehouseProduction.unit_key(category, grade)
@@ -541,7 +577,7 @@ func set_pen_owned(owned: bool) -> void:
 
 func gear_available(gear: int) -> bool:
 	return (gear != ROD or rod_available) and (gear != REPAIR or not loaned_tool.is_empty()) \
-		and (gear != PEN or pen_owned)
+		and (gear != PEN or pen_owned) and (not WAREHOUSE_GEAR.has(gear) or warehouse_gear.get(gear, false))
 
 
 func assign_to(slot: int) -> void:
@@ -561,9 +597,10 @@ func refresh() -> void:
 		cards[slot].add_theme_stylebox_override("panel", style)
 		var caption := gear_name(gear)
 		icons[slot].update_icon(caption.to_lower(), MenuTheme.MUTED if gear == NONE else MenuTheme.BLUE)
-		slot_labels[slot].text = caption if gear != NONE else ""
+		var slot_caption := "Can" if gear == WATERING_CAN else ("Feed" if gear == FERTILIZER else caption)
+		slot_labels[slot].text = slot_caption if gear != NONE else ""
 		var shortcut := shortcut_buttons[slot]
-		shortcut.text = "%s\n%s" % [key, caption]
+		shortcut.text = "%s\n%s" % [key, slot_caption]
 		shortcut.set_pressed_no_signal(gear == selected)
 		shortcut.tooltip_text = "Assign %s to slot %s" % [gear_name(selected).to_lower(), key]
 	for gear: int in gear_buttons:
@@ -583,6 +620,9 @@ func refresh() -> void:
 	match selected:
 		ROD: gear_detail.text = rod_description + "  ·  Click or tap R to cast or reel"
 		REPAIR: gear_detail.text = "Aim at the damaged part and hold E"
+		WATERING_CAN: gear_detail.text = "Aim at a planter and press Interact to water"
+		FERTILIZER: gear_detail.text = "Prepare empty planters or feed growing plants"
+		SEEDS: gear_detail.text = "Aim at a prepared planter and press Interact"
 		PEN: gear_detail.text = "Left click to use  ·  Q to drop while equipped"
 		_: gear_detail.text = "Left click  ·  Punch"
 
@@ -592,6 +632,9 @@ func gear_name(gear: int) -> String:
 		NONE: return "Empty"
 		FISTS: return "Fists"
 		PEN: return "Dab pen"
+		WATERING_CAN: return "Watering can"
+		FERTILIZER: return "Fertilizer"
+		SEEDS: return "Seeds"
 		REPAIR: return Restoration.TOOLS.get(loaned_tool, "Repair tool")
 	return "Rod"
 
@@ -638,6 +681,17 @@ class HotbarIcon extends Control:
 					Vector2(21, 12)]), ink, 1.7, true)
 				draw_line(Vector2(3, 17), Vector2(8, 12), ink, 3.0, true)
 				draw_circle(Vector2(9, 15), 2.5, ink, false, 1.4, true)
+			"watering can":
+				draw_rect(Rect2(4, 9, 12, 9), ink)
+				draw_arc(Vector2(8, 9), 4, PI, TAU, 8, ink, 1.5, true)
+				draw_line(Vector2(15, 13), Vector2(22, 7), ink, 2.5, true)
+			"seeds":
+				draw_rect(Rect2(6, 3, 13, 15), ink, false, 1.6)
+				draw_circle(Vector2(12, 11), 2.6, ink)
+			"fertilizer":
+				draw_rect(Rect2(6, 3, 13, 15), ink, false, 1.6)
+				draw_line(Vector2(6, 6), Vector2(19, 6), ink, 1.2, true)
+				draw_circle(Vector2(12.5, 12), 2.2, ink)
 			"dab pen":
 				draw_line(Vector2(5, 16), Vector2(17, 6), ink, 4.0, true)
 				draw_line(Vector2(16, 7), Vector2(20, 4), ink, 2.4, true)

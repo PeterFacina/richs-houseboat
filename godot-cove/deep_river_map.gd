@@ -14,6 +14,7 @@ const Town = preload("res://deep_river_buildings.gd")
 const BuildingsDriveways = preload("res://deep_river_driveways.gd")
 const TownHall = preload("res://deep_river_town_hall.gd")
 const EssoPlaza = preload("res://deep_river_esso_plaza.gd")
+const Hardware = preload("res://deep_river_hardware.gd")
 const RoadPlaza = preload("res://deep_river_road_plaza.gd")
 const PropertySites = preload("res://deep_river_properties.gd")
 const RoadNetwork = preload("res://deep_river_roads.gd")
@@ -120,6 +121,7 @@ var asphalt_scan: ImageTexture
 var concrete_scan: ImageTexture
 var wood_scan: ImageTexture
 var windows: ShaderMaterial
+var hardware: Hardware
 var esso_plaza: EssoPlaza
 var road_plaza: RoadPlaza
 var canopy_area := Rect2()
@@ -338,7 +340,7 @@ func build(checkpoint := Callable()) -> void:
 				or town_walkways.clears_tree(point) \
 				or RoadNetwork.clears_champlain_tree(point, street_start, street_axis) \
 				or RoadNetwork.CivicParking.covers(point) \
-				or PropertySites.clears_tree(point) or EssoPlaza.clears_tree(point) or RoadPlaza.covers(point) \
+				or PropertySites.clears_tree(point) or EssoPlaza.clears_tree(point) or RoadPlaza.covers(point) or Hardware.covers(point) \
 				or highway_has_tree_conflict(point, highway_clearance) \
 				or point.distance_squared_to(RiverbankPark.GAZEBO_SITE) < 36.0 \
 				or (lamure_patch != null and pines.place_from_survey(foot, height)))
@@ -848,8 +850,9 @@ func update_day_cycle(work_minutes: float) -> void:
 	town_hall.set_evening(last_evening)
 	esso_plaza.openings.glazing.set_shader_parameter("evening", last_evening)
 	road_plaza.storefront.glazing.set_shader_parameter("evening", last_evening)
+	hardware.storefront.glazing.set_shader_parameter("evening", last_evening)
 	for material: ShaderMaterial in [sky_paint, near_water, far_water, headpond_water, windows,
-			town_hall.glass, town_hall.glass_alt, esso_plaza.openings.glazing, road_plaza.storefront.glazing]:
+			town_hall.glass, town_hall.glass_alt, esso_plaza.openings.glazing, road_plaza.storefront.glazing, hardware.storefront.glazing]:
 		material.set_shader_parameter("sun_direction", sun_direction)
 		material.set_shader_parameter("sky_zenith", light.zenith)
 		material.set_shader_parameter("sky_horizon", light.horizon)
@@ -892,7 +895,8 @@ func build_town(paving_texture: Texture2D, terrain: Material, brick: Texture2D,
 	var footprints: Array = meta.buildings.filter(func(building: Dictionary) -> bool:
 		return not PublicWorks.REPLACED_FOOTPRINTS.has(building.id) and building.id != RiverbankPark.GAZEBO_FOOTPRINT \
 			and not TownHall.FOOTPRINTS.has(building.id) and not PropertySites.replaces(building.id) \
-			and not EssoPlaza.REPLACED_FOOTPRINTS.has(building.id) and not RoadPlaza.FOOTPRINTS.has(building.id))
+			and not EssoPlaza.REPLACED_FOOTPRINTS.has(building.id) and not RoadPlaza.FOOTPRINTS.has(building.id) \
+			and not Hardware.FOOTPRINTS.has(building.id))
 	if lamure_patch != null:
 		var shelter := Vector2(meta.lamure.shelter[0], meta.lamure.shelter[1])
 		footprints = footprints.filter(func(building: Dictionary):
@@ -912,7 +916,8 @@ func build_town(paving_texture: Texture2D, terrain: Material, brick: Texture2D,
 		world_grass_surface.index_buildings(meta)
 		world_grass_surface.driveways = buildings.driveways
 	town_walkways = roads.build_walkways(buildings.driveways, concrete_scan, asphalt_scan, terrain,
-		RoadPlaza.sidewalk_clearance)
+		func(point: Vector2) -> float:
+			return minf(RoadPlaza.sidewalk_clearance(point), Hardware.sidewalk_clearance(point)))
 	pedestrian_entries = buildings.residential.pedestrian_entries
 	windows = buildings.windows
 	bind_day_sky(windows)
@@ -928,6 +933,10 @@ func build_town(paving_texture: Texture2D, terrain: Material, brick: Texture2D,
 	add_child(road_plaza)
 	road_plaza.build(ground_height, asphalt_scan, concrete_scan, brick, GRAVEL_SCAN)
 	bind_day_sky(road_plaza.storefront.glazing)
+	hardware = Hardware.new()
+	add_child(hardware)
+	hardware.build(ground_height, asphalt_scan, concrete_scan, GRAVEL_SCAN)
+	bind_day_sky(hardware.storefront.glazing)
 	return buildings.driveways
 
 

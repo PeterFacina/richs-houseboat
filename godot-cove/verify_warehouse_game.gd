@@ -134,7 +134,16 @@ func exercise() -> void:
 	click.pressed = true
 	build.build_input(click)
 	check(build.items().has("0,0") and ledger.wallet_cents() == 876000, "First-person placement click failed")
-	build.request("remove", "0,0")
+	build.set_aiming(false)
+	build.select_tile(Vector2i.ZERO)
+	build.remove.pressed.emit()
+	check(build.removal_dialog.visible and build.items().has("0,0"), "Remove button must open confirmation before deleting equipment")
+	build.removal_dialog.get_cancel_button().pressed.emit()
+	await process_frame
+	check(not build.removal_dialog.visible and build.items().has("0,0"), "Cancel must keep the equipment")
+	build.remove.pressed.emit()
+	build.removal_dialog.get_ok_button().pressed.emit()
+	check(not build.items().has("0,0") and ledger.wallet_cents() == 876000, "Confirm must remove equipment without a refund")
 	build.close()
 	check(not low.overlay.visible and not build.aiming and game.eye.current, "Build Mode did not restore controls")
 	await physics_frame

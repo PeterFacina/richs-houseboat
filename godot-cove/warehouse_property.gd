@@ -1,17 +1,19 @@
 extends Node3D
 
+const Models = preload("res://warehouse_growing_models.gd")
 const Production = preload("res://warehouse_production.gd")
 
 const Kit = preload("res://scenery.gd")
 const COLUMNS := 11
 const ROWS := 6
 const CELL := 2.6
+const PLANT_TARGET_LAYER := 1 << 19
 
 const GOODS := {
 	"rack": {"name": "Storage rack", "short": "Rack", "cost": 40, "size": Vector2i(2, 1), "description": "Adds 6 units of product storage."},
 	"bench": {"name": "Worktable", "short": "Table", "cost": 25, "size": Vector2i(2, 1), "description": "Furnishes the warehouse with a work surface."},
 	"crate": {"name": "Utility crate", "short": "Crate", "cost": 10, "size": Vector2i(1, 1), "description": "A compact wooden utility crate."},
-	"pot": {"name": "Cannabis planter", "short": "Pot", "cost": 35, "size": Vector2i(1, 1), "description": "Holds one plant. Select it to plant, tend or harvest."},
+	"pot": {"name": "Cannabis planter", "short": "Pot", "cost": 35, "size": Vector2i(1, 1), "description": "Holds one plant. Look at it outside Build Mode to interact."},
 	"light": {"name": "Grow light", "short": "Light", "cost": 70, "size": Vector2i(1, 1), "description": "Lights nearby planters."},
 	"packer": {"name": "Packaging station", "short": "Pack", "cost": 85, "size": Vector2i(2, 1), "description": "Packages harvested stock by grade."},
 }
@@ -98,11 +100,12 @@ func sync(state: Dictionary, clock := 0.0) -> void:
 			item.stage = stages.get(id, -1)
 			var prop := build_item(item)
 			prop.set_meta("warehouse_tile", tile_bounds(item).position)
+			prop.set_meta("warehouse_item", id)
 			rendered_items[id] = {"key": model_key(item, item.stage), "node": prop}
 
 
 static func model_key(item: Dictionary, growth_stage: int) -> Array:
-	return [item.type, item.x, item.z, item.turned, item.get("ready_at", 0), growth_stage]
+	return [item.type, item.x, item.z, item.turned, item.get("ready_at", 0), item.get("prepared", false), growth_stage]
 
 
 func build_item(item: Dictionary, parent: Node3D = null) -> StaticBody3D:
@@ -140,64 +143,49 @@ func build_item(item: Dictionary, parent: Node3D = null) -> StaticBody3D:
 			var glow := Kit.paint(Color("#ffe0ad"))
 			glow.emission_enabled = true
 			glow.emission = Color("#ffe0ad")
-			Kit.box_at(prop, Vector3(0, 1.97, 0), Vector3(.6, .035, .5), glow)
+			for strip in [-.18, 0.0, .18]:
+				Kit.box_at(prop, Vector3(0, 1.97, strip), Vector3(.68, .026, .075), glow)
+			for rib in range(-3, 4):
+				Kit.box_at(prop, Vector3(.10 * rib, 2.132, 0), Vector3(.027, .042, .61), steel)
+			Kit.box_at(prop, Vector3(.18, 1.12, -.28), Vector3(.23, .25, .16), steel)
 			Kit.collider(prop, Vector3(0, 1.0, 0), Vector3(.8, 2.0, .7))
 		"packer":
 			Kit.box_at(prop, Vector3(0, .8, 0), Vector3(2.5, .12, 1.05), timber)
 			for x in [-1.0, 1.0]:
 				Kit.box_at(prop, Vector3(x, .37, 0), Vector3(.12, .74, .85), steel)
 			Kit.box_at(prop, Vector3(-.45, .98, 0), Vector3(.78, .24, .64), steel)
-			Kit.box_at(prop, Vector3(-.45, 1.16, -.2), Vector3(.78, .14, .20), Kit.paint(Color("#cc8b3e")))
+			var guard := Kit.paint(Color("#c28b4b"), .43, .35)
+			for side in [-.35, .35]:
+				Kit.box_at(prop, Vector3(-.45 + side, 1.20, -.12), Vector3(.075, .49, .45), steel)
+			Kit.box_at(prop, Vector3(-.45, 1.42, -.12), Vector3(.8, .12, .49), guard)
+			Kit.box_at(prop, Vector3(-.45, 1.26, .10), Vector3(.63, .055, .13), steel)
+			var ram := Kit.box_at(prop, Vector3(-.45, 1.20, .14), Vector3(.22, .10, .12), guard)
+			ram.name = "PackerRam"
+			Kit.box_at(prop, Vector3(.53, 1.03, -.22), Vector3(.33, .16, .1), steel)
+			Kit.box_at(prop, Vector3(.53, 1.052, -.165), Vector3(.23, .066, .012), Kit.paint(Color("#82aaa0")))
 			Kit.box_at(prop, Vector3(.58, .91, 0), Vector3(.50, .08, .38), Kit.paint(Color("#ddd6b4")))
 			Kit.collider(prop, Vector3(0, .49, 0), Vector3(2.5, .98, 1.05))
 		"pot":
-			var pot := CylinderMesh.new()
-			pot.top_radius = .44
-			pot.bottom_radius = .30
-			pot.height = .55
-			pot.radial_segments = 14
-			Kit.mesh_at(prop, pot, Vector3.UP * .275, Kit.paint(Color("#41433e")))
-			var soil := CylinderMesh.new()
-			soil.top_radius = .397
-			soil.bottom_radius = .395
-			soil.height = .018
-			Kit.mesh_at(prop, soil, Vector3.UP * .553, Kit.paint(Color("#42362a")))
+			var filled: bool = item.get("prepared", false) or item.has("plant") or item.has("ready_at")
+			Models.planter(prop, filled)
 			Kit.collider(prop, Vector3.UP * .275, Vector3(.86, .55, .86))
 			var growth_stage := int(item.get("stage", -1))
 			if growth_stage >= 0:
 				build_plant(prop, growth_stage)
+				var target := Area3D.new()
+				target.collision_layer = PLANT_TARGET_LAYER
+				target.collision_mask = 0
+				target.monitoring = false
+				target.monitorable = false
+				prop.add_child(target)
+				var height := .12 + growth_stage * .19
+				Kit.collider(target, Vector3.UP * (.55 + height * .5), Vector3(.48, height, .48))
 			elif float(item.get("ready_at", 0)) > 0:
-				var leaves := Kit.paint(Color("#4e7746"))
-				Kit.box_at(prop, Vector3.UP * .91, Vector3(.045, .74, .045), leaves)
-				for i in 5:
-					var leaf := BoxMesh.new()
-					leaf.size = Vector3(.62, .045, .19)
-					var sprig := Kit.mesh_at(prop, leaf, Vector3.UP * (.69 + i * .125), leaves)
-					sprig.rotation = Vector3(.16, i * 2.4, .17)
+				build_plant(prop, 3)
 	return prop
 
 
 func build_plant(parent: Node3D, growth_stage: int) -> void:
-	var plant_root := Node3D.new()
-	parent.add_child(plant_root)
-	plant_root.position.y = .56
-	var leaf := Kit.paint(Color("#507c38") if growth_stage < 4 else Color("#426b39"))
-	var height := .04 + growth_stage * .19
-	Kit.box_at(plant_root, Vector3.UP * height * .5, Vector3(.035, height, .035), leaf)
-	for branch in range(growth_stage * 2):
-		var tier := (float(branch) + 1.0) / (growth_stage * 2 + 1)
-		var blade := BoxMesh.new()
-		blade.size = Vector3(.06 + height * .44, .026, .07 + height * .15)
-		var angle := float(branch) * 2.4
-		var direction := Vector3(cos(angle), 0, sin(angle))
-		var sprig := Kit.mesh_at(plant_root, blade, Vector3.UP * (height * tier) + direction * height * .16, leaf)
-		sprig.rotation = Vector3(0, -angle, .22)
-	if growth_stage >= 4:
-		var bloom := SphereMesh.new()
-		bloom.radius = .09
-		bloom.height = .16
-		bloom.radial_segments = 8
-		bloom.rings = 4
-		Kit.mesh_at(plant_root, bloom, Vector3.UP * height, Kit.paint(Color("#a5ae64")))
-	plant_root.scale = Vector3.ONE * .86
-	plant_root.create_tween().tween_property(plant_root, "scale", Vector3.ONE, .25)
+	var plant := Models.foliage(growth_stage)
+	parent.add_child(plant)
+	plant.position.y = .51
