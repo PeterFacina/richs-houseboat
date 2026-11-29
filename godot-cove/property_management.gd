@@ -34,6 +34,9 @@ var purchase: Button
 var rotate: Button
 var place: Button
 var remove: Button
+var removal_dialog := ConfirmationDialog.new()
+var pending_removal_id := ""
+var pending_removal: Dictionary = {}
 var batch: Button
 var sell: Button
 const Production = preload("res://warehouse_production.gd")
@@ -152,8 +155,13 @@ func build_panel() -> void:
 	bottom.add_child(batch)
 	move = action_button("Move", start_move)
 	bottom.add_child(move)
-	remove = action_button("Remove", func(): request("remove", selected_item()))
+	remove = action_button("Remove", ask_to_remove)
 	bottom.add_child(remove)
+	removal_dialog.title = "Remove equipment"
+	removal_dialog.ok_button_text = "Remove"
+	ThemeKit.style_confirmation(removal_dialog)
+	removal_dialog.confirmed.connect(confirm_removal)
+	panel.add_child(removal_dialog)
 	stock_label = ThemeKit.text("", 15, ThemeKit.MUTED)
 	stock_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -347,6 +355,9 @@ func close() -> void:
 	if panel.visible:
 		if property.overlay.visible:
 			game.hud.visible = hud_before_build
+		removal_dialog.hide()
+		pending_removal_id = ""
+		pending_removal.clear()
 		catalog.get_popup().hide()
 		set_aiming(false)
 		panel.hide()
@@ -374,6 +385,8 @@ func set_aiming(enabled: bool) -> void:
 
 
 func build_input(event: InputEvent) -> void:
+	if removal_dialog.visible:
+		return
 	if event.is_action_pressed(&"ui_cancel"):
 		close()
 	elif event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_TAB \
@@ -590,6 +603,27 @@ func refresh() -> void:
 		button.add_theme_stylebox_override("normal", ThemeKit.box(color, rim, 4, 2))
 		button.add_theme_stylebox_override("hover", ThemeKit.box(color.lightened(.19), rim, 4, 2))
 		button.add_theme_stylebox_override("pressed", ThemeKit.box(color.darkened(.12), rim, 4, 2))
+
+
+func ask_to_remove() -> void:
+	var id := selected_item()
+	var item: Dictionary = items().get(id, {})
+	if item.is_empty() or remove.disabled:
+		return
+	pending_removal_id = id
+	pending_removal = item.duplicate(true)
+	removal_dialog.dialog_text = "Remove %s? You will not receive a refund." % Warehouse.GOODS[item.type].name
+	removal_dialog.popup_centered()
+	removal_dialog.get_cancel_button().grab_focus()
+
+
+func confirm_removal() -> void:
+	var id := pending_removal_id
+	var item := pending_removal
+	pending_removal_id = ""
+	pending_removal = {}
+	if property != null and not item.is_empty() and items().get(id, {}) == item:
+		request("remove", id)
 
 
 func operate_batch() -> void:

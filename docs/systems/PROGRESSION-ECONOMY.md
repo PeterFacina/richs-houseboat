@@ -10,7 +10,7 @@ Activities route eligible events through the campaign to the host. The ledger ke
 
 ## Warehouse production and sales
 
-Buy a warehouse at its sale post. Inside, press **E** for Build Mode, then use the equipment catalog to place planters, grow lights and a packaging station. Use **Tab** for the floor grid and supply shop, or right-click an occupied tile in first-person Build Mode. The crew shares purchased supplies, harvested stock and packaged grades. The backpack displays these quantities without equipping them as tools.
+Buy a warehouse at its sale post. Inside, press **E** for Build Mode, then use the equipment catalog to place planters, grow lights and a packaging station. Use **Tab** for the floor grid and supply shop, or right-click an occupied tile in first-person Build Mode. Removing equipment requires confirmation and gives no refund. The crew shares purchased supplies, harvested stock and packaged grades. The backpack displays these quantities without equipping them as tools.
 
 Each planter stores its own condition and growth against the host campaign clock. Full care and a nearby grow light support a three-day cycle. Use the plant panel to water, fertilize and harvest. A packaging station converts one harvested unit at a time into a package of the same grade. Saved batches from the previous system still harvest into legacy warehouse stock and retain the wholesaler sale action.
 
