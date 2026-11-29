@@ -30,6 +30,9 @@ func run_checks() -> void:
 		check(model.find_child(pivot_name, true, false) != null, "Model animation pivot %s exists" % pivot_name)
 	var waterline: Node3D = model.find_child("RH_Waterline", true, false)
 	check(absf(waterline.global_position.y) < .02, "Waterline marker meets the boat's mean water level")
+	var floor_gap_fill: Node3D = model.find_child("RH_Cockpit_Floor_Gap_Fill_Reference", true, false)
+	check(floor_gap_fill != null and floor_gap_fill.position.distance_to(Vector3(0.0, .337, .75)) < .01,
+		"Cockpit floor underlay fills the imported deck seams above the waterline")
 	var driver_camera: Node3D = model.find_child("RH_Driver_Camera", true, false)
 	check(absf(boat.helm_anchor().y + boat.helm_eye_height() - driver_camera.global_position.y) < .02,
 		"Driver camera matches its imported reference marker")

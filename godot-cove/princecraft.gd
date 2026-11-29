@@ -10,6 +10,8 @@ const STEERING_WHEEL_PIVOT := "RH_Steering_Wheel_Pivot"
 const THROTTLE_PIVOT := "RH_Throttle_Lever_Pivot"
 const SPEEDOMETER_PIVOT := "RH_Speedometer_Needle_Pivot"
 const TACHOMETER_PIVOT := "RH_Tachometer_Needle_Pivot"
+const FLOOR_FILL_CENTER := Vector3(0.0, .337, .75)
+const FLOOR_FILL_SIZE := Vector2(1.72, 2.90)
 var black := SceneKit.paint(Color("#181c1b"), .34, .25)
 var trim := SceneKit.paint(Color("#172320"), .64)
 var aluminum := SceneKit.paint(Color("#c5ccca"), .35, .57)
@@ -141,8 +143,33 @@ func geometry() -> void:
 	# detailed hull, cockpit, windscreen and canopy as the only visible geometry.
 	SceneKit.collider(self, Vector3(0, FLOOR - .05, .61), Vector3(1.90, .10, 3.17))
 	SceneKit.collider(self, Vector3(0, .18, -1.49), Vector3(1.28, .14, 1.17))
+	add_floor_gap_fill()
 	prepare_model_materials()
 	batch_static_model_geometry()
+
+
+func add_floor_gap_fill() -> void:
+	# The imported cockpit pan leaves open seams between the bow pan, footwell
+	# and raised stern deck. A thin matching floor underlay closes those water-visible gaps.
+	var source := model_marker("RH_Cockpit_Floor") as MeshInstance3D
+	if source == null or source.mesh == null:
+		return
+	var material := source.get_active_material(0)
+	if material == null:
+		return
+	var fill := MeshInstance3D.new()
+	fill.name = "RH_Cockpit_Floor_Gap_Fill"
+	var plane := PlaneMesh.new()
+	plane.size = FLOOR_FILL_SIZE
+	fill.mesh = plane
+	fill.position = FLOOR_FILL_CENTER
+	fill.set_surface_override_material(0, material)
+	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	princecraft_model.add_child(fill)
+	var reference := Node3D.new()
+	reference.name = "RH_Cockpit_Floor_Gap_Fill_Reference"
+	reference.position = FLOOR_FILL_CENTER
+	princecraft_model.add_child(reference)
 
 
 func batch_static_model_geometry() -> void:

@@ -34,7 +34,7 @@ func capture() -> void:
 	await process_frame
 	await process_frame
 	var image := root.get_viewport().get_texture().get_image()
-	var output := "res://../docs/evidence/princecraft-preview.png"
-	var err := image.save_png(ProjectSettings.globalize_path(output))
-	print("PRINCECRAFT_PREVIEW_PATH=", ProjectSettings.globalize_path(output), " ERROR=", err)
+	var output := ProjectSettings.globalize_path("res://../docs/evidence/princecraft-preview.png")
+	var err := image.save_png(output)
+	print("PRINCECRAFT_PREVIEW_PATH=", output, " ERROR=", err)
 	quit(0 if err == OK else 1)
