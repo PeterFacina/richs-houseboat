@@ -501,6 +501,11 @@ func build_tension_display() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if OS.is_debug_build() and is_instance_valid(town_residents) and event is InputEventKey \
+			and event.pressed and not event.echo and event.shift_pressed and event.physical_keycode == KEY_F7:
+		town_residents.toggle_route_debug()
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(quest_debugger) and quest_debugger.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return

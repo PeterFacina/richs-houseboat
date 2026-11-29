@@ -4,8 +4,20 @@ const Roads = preload("res://deep_river_roads.gd")
 const Traffic = preload("res://deep_river_traffic_controls.gd")
 const CELL := 12.0
 const BLOCK_RECHECK := 8.0
+const PARK_WALK_LAYER := 1 << 19
+const SEAM_REACH := 3.0
 
-var graph := AStar3D.new()
+class JourneyGraph extends AStar3D:
+	var recent: Dictionary[Vector2i, bool] = {}
+
+	func _compute_cost(from_id: int, to_id: int) -> float:
+		var length := get_point_position(from_id).distance_to(get_point_position(to_id))
+		if recent.has(Vector2i(mini(from_id, to_id), maxi(from_id, to_id))):
+			return length * 2.4
+		return length
+
+
+var graph := JourneyGraph.new()
 var points := PackedVector3Array()
 var cells := {}
 var visited := {}
@@ -13,6 +25,9 @@ var components := PackedInt32Array()
 var districts: Array[PackedInt32Array] = []
 var query := PhysicsShapeQueryParameters3D.new()
 var crossing_count := 0
+var crossing_links: Array[Vector2i] = []
+var seam_links: Array[Vector2i] = []
+var floor_ray := PhysicsRayQueryParameters3D.new()
 var blocked_edges: Dictionary[Vector2i, float] = {}
 var block_clock := 0.0
 
@@ -23,6 +38,7 @@ func build(edges: PackedVector3Array, waterfront: PackedVector3Array) -> void:
 	shape.height = 1.38
 	query.shape = shape
 	query.collision_mask = 1
+	floor_ray.collision_mask = Roads.ROAD_LAYER | PARK_WALK_LAYER
 	for runs in [edges, waterfront]:
 		for index in range(0, runs.size(), 2):
 			link(vertex(runs[index]), vertex(runs[index + 1]))
@@ -48,6 +64,25 @@ func vertex(position: Vector3) -> int:
 func link(a: int, b: int) -> void:
 	if a != b and not graph.are_points_connected(a, b):
 		graph.connect_points(a, b)
+
+
+func path_distance(path: PackedInt64Array) -> float:
+	var distance := 0.0
+	for i in range(1, path.size()):
+		distance += points[path[i - 1]].distance_to(points[path[i]])
+	return distance
+
+
+func prefer_fresh_edges(path: PackedInt64Array, recent: Array[Vector2i], limit: float) -> PackedInt64Array:
+	if path.size() < 2 or recent.is_empty():
+		return path
+	for edge in recent:
+		graph.recent[edge] = true
+	var alternate := graph.get_id_path(path[0], path[-1])
+	graph.recent.clear()
+	if alternate.size() >= 2 and path_distance(alternate) <= limit:
+		return alternate
+	return path
 
 
 func near(position: Vector3, radius: float) -> PackedInt32Array:
@@ -76,7 +111,7 @@ func connect_crossings(space: PhysicsDirectSpaceState3D, ground: Callable) -> vo
 			var offset := points[id] - center
 			var lateral := offset.dot(across)
 			var along := absf(offset.dot(axis))
-			if absf(lateral) < 2.8 or along > 2.3:
+			if absf(lateral) < 2.8 or along > .85:
 				continue
 			var side := int(lateral > 0.0)
 			var score := absf(lateral) + along * 4.0
@@ -86,12 +121,88 @@ func connect_crossings(space: PhysicsDirectSpaceState3D, ground: Callable) -> vo
 		if ends[0] >= 0 and ends[1] >= 0:
 			var a := points[ends[0]]
 			var b := points[ends[1]]
-			if safe_grade(a, b, ground) and clear(space, a, b):
-				link(ends[0], ends[1])
-				crossing_count += 1
+			# Road paint ends around 3.35 m from the centre. Require the road
+			# between the markings and walking surfaces all the way to both ends.
+			if safe_grade(a, b, ground) and supported(space, a, b, center, across):
+				if clear(space, a, b) and clear(space, b, a):
+					link(ends[0], ends[1])
+					crossing_links.append(Vector2i(ends[0], ends[1]))
+					crossing_count += 1
+
+
+func connect_seams(space: PhysicsDirectSpaceState3D) -> void:
+	seal()
+	for a in points.size():
+		if graph.get_point_connections(a).size() != 1:
+			continue
+		var choices: Array[Vector2] = []
+		for b in near(points[a], SEAM_REACH):
+			if components[a] != components[b]:
+				choices.append(Vector2(points[a].distance_squared_to(points[b]), b))
+		choices.sort_custom(func(left: Vector2, right: Vector2) -> bool: return left.x < right.x)
+		for choice in choices:
+			var b := int(choice.y)
+			if graph.get_point_connections(a).size() > 1:
+				break
+			if absf(points[a].y - points[b].y) <= .25 and supported(space, points[a], points[b]) \
+					and clear(space, points[a], points[b]) and clear(space, points[b], points[a]):
+				link(a, b)
+				seam_links.append(Vector2i(a, b))
+
+	# Champlain's east walk is interrupted by the authored Town Hall driveway.
+	# Link its two ramp ends only if the parking apron actually supports the
+	# whole walking line. The adjacent street mesh is never a valid sample.
+	var ends := Vector2i(-1, -1)
+	var scores := Vector2(INF, INF)
+	var throat := Vector2(17985.85, 13329.25)
+	for a in points.size():
+		if graph.get_point_connections(a).size() != 1:
+			continue
+		var offset := Vector2(points[a].x, points[a].z) - throat
+		if absf(offset.x) > 3.0 or absf(offset.y) > 6.4:
+			continue
+		var side := int(offset.y > 0.0)
+		if offset.length_squared() < scores[side]:
+			scores[side] = offset.length_squared()
+			ends[side] = a
+	if ends.x >= 0 and ends.y >= 0 and components[ends.x] != components[ends.y]:
+		var a := points[ends.x]
+		var b := points[ends.y]
+		if supported(space, a, b, Vector3.INF, Vector3.ZERO, true) and clear(space, a, b) and clear(space, b, a):
+			link(ends.x, ends.y)
+			seam_links.append(ends)
+
+
+func surface_height(space: PhysicsDirectSpaceState3D, point: Vector3, allow_road := false, driveway := false) -> float:
+	floor_ray.from = point + Vector3.UP * .42
+	floor_ray.to = point - Vector3.UP * .30
+	var hit := space.intersect_ray(floor_ray)
+	if hit.is_empty():
+		return INF
+	var label := str(hit.collider.get_parent().name)
+	if label.begins_with("Sidewalk") or label.begins_with("ChamplainSidewalk") \
+			or label == "GazeboRiverWalk" or (allow_road and label.begins_with("Asphalt")) \
+			or (driveway and label == "ParkingAsphalt"):
+		return hit.position.y
+	return INF
+
+
+func supported(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3,
+		crossing := Vector3.INF, across := Vector3.ZERO, driveway := false) -> bool:
+	var count := maxi(1, ceili(a.distance_to(b) / .26))
+	var previous := a.y
+	for i in range(count + 1):
+		var point := a.lerp(b, float(i) / count)
+		var road := crossing.is_finite() and absf((point - crossing).dot(across)) < 3.45
+		var height := surface_height(space, point, road, driveway)
+		if not is_finite(height) or absf(previous - height) > .20:
+			return false
+		previous = height
+	return true
 
 
 func seal() -> void:
+	districts.clear()
 	components.resize(points.size())
 	components.fill(-1)
 	for point in points.size():

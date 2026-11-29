@@ -34,33 +34,83 @@ func run() -> void:
 	residents.tick(1.0 / 60.0, camera, peers, true, PackedVector3Array())
 	check(residents.initialized and residents.routes.points.size() > 100, "World pedestrian graph")
 
-	var origins := PackedVector3Array()
-	var distance := PackedFloat32Array()
-	var paused := {}
-	var moving := {}
-	distance.resize(residents.residents.size())
+	var sizes: Array[int] = []
+	for district in residents.routes.districts:
+		sizes.append(district.size())
+	sizes.sort()
+	sizes.reverse()
+	print("GRAPH nodes=", residents.routes.points.size(), " components=", sizes,
+		" seams=", residents.routes.seam_links.size(), " crossings=", residents.routes.crossing_count)
+	check(residents.routes.seam_links.size() > 0 and sizes[0] >= 649, "Finished waterfront paths join across their paved seam")
+	var last_direction := PackedVector3Array()
+	var last_goal := PackedInt32Array()
+	var last_waypoint := PackedInt32Array()
+	var reversals := PackedInt32Array()
+	var waypoint_updates := PackedInt32Array()
+	var needless_stops := PackedInt32Array()
+	var broken_commitments := PackedInt32Array()
+	var count := Residents.NAMES.size()
+	last_direction.resize(count)
+	last_goal.resize(count)
+	last_waypoint.resize(count)
+	reversals.resize(count)
+	waypoint_updates.resize(count)
+	needless_stops.resize(count)
+	broken_commitments.resize(count)
+	last_goal.fill(-1)
+	last_waypoint.fill(-1)
 	for i in residents.residents.size():
-		var resident := residents.residents[i]
-		origins.append(resident.feet)
+		var walker := residents.residents[i]
 		var landmark: Vector2 = Residents.LANDMARKS[i]
-		print("START ", Residents.NAMES[i], " ", resident.feet, " stops ", resident.destinations.size())
-		var offset := Vector2(resident.feet.x, resident.feet.z) - landmark
-		check(resident.feet.is_finite() and offset.length() < 35.0 and resident.destinations.size() >= 2,
-			Residents.NAMES[i] + " starts near the landmark with local destinations")
+		var offset := Vector2(walker.feet.x, walker.feet.z) - landmark
+		var stops: PackedInt32Array = residents.destinations[residents.routes.components[walker.node]]
+		print("START ", Residents.NAMES[i], " ", walker.feet, " stops ", stops.size())
+		check(walker.feet.is_finite() and offset.length() < 35.0 and stops.size() >= 2,
+			Residents.NAMES[i] + " starts at a landmark with reachable stops")
 	var started := Time.get_ticks_usec()
-	for frame in 7200:
+	for frame in 72000:
 		residents.tick(1.0 / 60.0, camera, peers, true, PackedVector3Array())
 		for i in residents.residents.size():
-			var resident := residents.residents[i]
-			distance[i] = maxf(distance[i], resident.feet.distance_to(origins[i]))
-			if resident.movement.length_squared() > .04:
-				moving[i] = true
-			elif moving.has(i) and resident.wait > .1:
-				paused[i] = true
-	print("Mean simulation tick us ", float(Time.get_ticks_usec() - started) / 7200)
+			if (frame + 1) % 4 != i % 4:
+				continue
+			var walker := residents.residents[i]
+			var direction := walker.movement.slide(Vector3.UP).normalized()
+			if walker.destination >= 0 and walker.destination == last_goal[i]:
+				if walker.node != last_waypoint[i]:
+					waypoint_updates[i] += 1
+					if walker.movement.length_squared() < .01 and not walker.interrupted and walker.speed > .3:
+						needless_stops[i] += 1
+				if walker.movement.length_squared() > .1 and last_direction[i].dot(direction) < -.90 and not walker.interrupted:
+					reversals[i] += 1
+			elif walker.destination >= 0 and last_goal[i] >= 0:
+				broken_commitments[i] += 1
+			last_direction[i] = direction
+			last_goal[i] = walker.destination
+			last_waypoint[i] = walker.node
+	print("Mean simulation tick us ", float(Time.get_ticks_usec() - started) / 72000)
+	var long_journeys := 0
 	for i in residents.residents.size():
-		print("ROUTE ", Residents.NAMES[i], " max distance ", distance[i])
-		check(distance[i] >= 12.0 and paused.has(i), Residents.NAMES[i] + " walks and pauses on the route")
+		var walker := residents.residents[i]
+		var longest := 0.0
+		var total := 0.0
+		var visits := []
+		for arrival in walker.arrivals:
+			total += arrival.distance
+			if not arrival.interrupted:
+				longest = maxf(longest, arrival.distance)
+			visits.append(residents.named_stops.get(arrival.node, "node %s" % arrival.node))
+		var average := total / maxf(1.0, walker.arrivals.size())
+		print("JOURNEYS ", Residents.NAMES[i], " total=", snappedf(walker.distance_walked, .1),
+			" longest_uninterrupted=", snappedf(longest, .1), " average=", snappedf(average, .1),
+			" destinations=", visits, " plans=", walker.planned_count, " turnarounds=", reversals[i],
+			" recoveries=", walker.recoveries, " failed_paths=", walker.failed_plans,
+			" abandoned=", walker.abandoned, " waypoints=", waypoint_updates[i])
+		check(walker.arrivals.size() >= 2 and walker.recent_destinations.size() >= 2 and average >= 30.0
+			and waypoint_updates[i] > 30, Residents.NAMES[i] + " completes several distinct journeys outside rendering range")
+		check(reversals[i] == 0 and needless_stops[i] == 0 and broken_commitments[i] == 0 and walker.avatar == null,
+			Residents.NAMES[i] + " holds the goal and walks through intermediate waypoints")
+		long_journeys += int(longest >= 100.0)
+	check(long_journeys >= 4, "At least four residents complete an uninterrupted journey over 100 m")
 
 	for i in residents.residents.size():
 		verify_avatar(i)
@@ -78,6 +128,8 @@ func run() -> void:
 		"Ship updates and initial packet include residents")
 	await verify_network(game, residents)
 	await verify_obstacle(game, residents)
+	await verify_journey_recovery(game)
+	verify_head_on(game, residents)
 	check(is_instance_valid(game.campaign.rich) and is_instance_valid(game.shannon_job), "Story characters still initialize")
 	game.queue_free()
 	await process_frame
@@ -158,6 +210,7 @@ func verify_obstacle(game: Node3D, residents: Residents) -> void:
 	walker.feet = a
 	walker.node = edge.x
 	walker.path = PackedInt64Array([edge.x, edge.y])
+	walker.destination = edge.y
 	walker.next = 1
 	walker.wait = 0
 	walker.retreating = false
@@ -175,6 +228,109 @@ func verify_obstacle(game: Node3D, residents: Residents) -> void:
 	for link in routes.blocked_edges.size():
 		routes.recheck_blocked_links(0.0, space)
 	check(routes.graph.are_points_connected(edge.x, edge.y), "Cleared link reopens")
+
+
+func verify_journey_recovery(game: Node3D) -> void:
+	var town := Residents.new()
+	game.add_child(town)
+	var origin := Vector3(10000, 100, 10000)
+	var end := origin + Vector3(12, 0, 0)
+	var before := origin + Vector3(0, 0, 3)
+	var after := end + Vector3(0, 0, 3)
+	town.routes.build(PackedVector3Array([origin, end, origin, before, before, after, after, end]),
+		PackedVector3Array())
+	town.routes.seal()
+	var recent: Array[Vector2i] = [Vector2i(0, 1)]
+	check(town.routes.prefer_fresh_edges(PackedInt64Array([0, 1]), recent, 30.0).size() == 4
+		and town.routes.graph.get_id_path(0, 1).size() == 2,
+		"Recent links favor the other side of a loop without changing normal shortest-path routing")
+	var walker := Residents.Resident.new()
+	walker.feet = origin
+	walker.node = 0
+	walker.destination = 1
+	town.residents.append(walker)
+	var blocker := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(.35, 1.6, .35)
+	collision.shape = box
+	blocker.add_child(collision)
+	game.add_child(blocker)
+	blocker.global_position = origin + Vector3(2, .8, 0)
+	var space := game.get_world_3d().direct_space_state
+	town.moving_bodies = [blocker.get_rid()]
+	await physics_frame
+	await physics_frame
+	for frame in 110:
+		town.simulate(walker, .05, space)
+	check(walker.destination == 1 and walker.recoveries == 0 and walker.planned_count == 1 and walker.feet.x < origin.x + 2,
+		"Temporary moving obstruction yields without closing the edge or replanning")
+	blocker.global_position = origin + Vector3(6, .8, 0)
+	await physics_frame
+	await physics_frame
+	for frame in 35:
+		town.simulate(walker, .05, space)
+	check(walker.feet.x > origin.x + 2 and walker.destination == 1 and walker.planned_count == 1,
+		"Walker resumes the original untouched route when the temporary blockage moves")
+	town.moving_bodies.clear()
+	for frame in 850:
+		town.simulate(walker, .05, space)
+		if not walker.arrivals.is_empty():
+			break
+	check(walker.arrivals.size() == 1 and walker.arrivals[0].node == 1 and walker.feet.distance_to(end) < .03
+		and walker.recoveries == 1 and walker.planned_count == 2 and walker.abandoned == 0,
+		"Static obstruction triggers an alternate route that reaches the original destination")
+	blocker.queue_free()
+	town.queue_free()
+
+
+func verify_head_on(game: Node3D, town: Residents) -> void:
+	var test := Residents.new()
+	game.add_child(test)
+	test.routes = town.routes
+	var routes := test.routes
+	var room := Vector3(17965.5, 19.6, 13391.8)
+	var space := game.get_world_3d().direct_space_state
+	var chosen := PackedInt64Array()
+	for a in routes.near(room, 4.0):
+		for b in routes.near(routes.points[a], 14.0):
+			var distance := routes.points[a].distance_to(routes.points[b])
+			if distance < 9.0 or routes.components[a] != routes.components[b]:
+				continue
+			var path := routes.graph.get_id_path(a, b)
+			if path.size() < 2 or routes.path_distance(path) > distance * 1.04:
+				continue
+			var direction := (routes.points[b] - routes.points[a]).slide(Vector3.UP).normalized()
+			var right := direction.cross(Vector3.UP) * .40
+			if routes.supported(space, routes.points[a] + right, routes.points[b] + right) \
+					and routes.supported(space, routes.points[a] - right, routes.points[b] - right):
+				chosen = path
+				break
+		if not chosen.is_empty():
+			break
+	check(chosen.size() >= 2, "Test found a usable two-way sidewalk outside Godfather’s Pizza")
+	if chosen.size() < 2:
+		test.queue_free()
+		return
+	for pair: Vector2i in [Vector2i(chosen[0], chosen[-1]), Vector2i(chosen[-1], chosen[0])]:
+		var walker := Residents.Resident.new()
+		walker.node = pair.x
+		walker.destination = pair.y
+		walker.feet = routes.points[pair.x]
+		test.residents.append(walker)
+	var clearance := INF
+	for frame in 420:
+		for walker in test.residents:
+			if walker.arrivals.is_empty():
+				test.simulate(walker, .05, space)
+		clearance = minf(clearance, test.residents[0].feet.distance_to(test.residents[1].feet))
+		if not test.residents[0].arrivals.is_empty() and not test.residents[1].arrivals.is_empty():
+			break
+	check(test.residents.all(func(walker: Residents.Resident) -> bool:
+		return walker.arrivals.size() == 1 and walker.planned_count == 1 and walker.recoveries == 0)
+		and clearance >= .54, "Two walkers slow and pass on a sidewalk without changing destinations")
+	test.queue_free()
+
 
 
 func endpoint(label: String, vessel: Node3D) -> Crew:

@@ -3,6 +3,7 @@
   "player_facing": true,
   "bullets": [
     "Meet Rick, Tyler, Sarah, Linda and Dave walking and taking breaks around downtown Deep River and Riverbank Park.",
-    "Pedestrians have new character models, distinct walking speeds and smoother idle, walking and turning animations."
+    "Pedestrians have new character models, distinct walking speeds and smoother idle, walking and turning animations.",
+    "Pedestrians walk longer routes to destinations, yield on sidewalks and resume their trips when the way clears."
   ]
 }

@@ -32,13 +32,15 @@ In a Godot debug build, the solo player or crew host can open **F2 → Environme
 
 ## Deep River residents
 
-Rick, Tyler, Sarah, Linda and Dave walk local routes near Godfather’s Pizza, Giant Tiger, downtown Champlain Street and Riverbank Park. Each resident chooses between fixed stops on the nearby pedestrian graph and pauses for a short random interval on arrival.
+Rick, Tyler, Sarah, Linda and Dave start near Godfather’s Pizza, Giant Tiger, downtown Champlain Street and Riverbank Park. A resident chooses a destination by traversable path length, heading and recent stops, then follows the route to the end before pausing. Journeys target 100–300 m, with shorter walks on smaller connected sidewalks and longer ones up to 500 m where available.
 
-[Town residents](../../godot-cove/town_residents.gd) controls walking, pauses and recovery. [Pedestrian routes](../../godot-cove/pedestrian_routes.gd) builds the graph from mapped sidewalks and trails. Vehicle and building collision queries can temporarily close a blocked link. A resident yields to nearby pedestrians and can retreat to the previous node to try a different route. Distant residents update less frequently, and the five [MPFB avatars](../../godot-cove/pedestrians/pedestrian_avatar.gd) animate near the local player using shared walk and idle pose samples. The host owns resident motion on crew trips and sends positions, headings and velocities with ship state, including the reliable initial packet.
+[Town residents](../../godot-cove/town_residents.gd) keeps the destination, waypoint and remaining distance on the host. Walkers carry their speed through waypoints, slow for obstacles and sidestep on verified walking surfaces. They wait for players and vehicles to clear, and try an alternate route to the same destination if a static obstruction closes an edge. Route planning is staggered. Distant walkers keep simulating, and the five [MPFB avatars](../../godot-cove/pedestrians/pedestrian_avatar.gd) animate near the local player. Ship state carries positions, headings and velocities, including in the reliable initial packet.
 
-Routes cover connected pieces of the existing sidewalks and Riverbank Park paths. The Laurier and Deep River Road crossing markings currently lack connected walk approaches on both sides of the graph. Crossing coverage needs map work. Dialogue, persistent relationships, activity-specific routines and weather responses remain future work.
+[Pedestrian routes](../../godot-cove/pedestrian_routes.gd) joins occupied seams only where physics probes confirm continuous sidewalk, park paving or the Town Hall driveway apron. The marked Laurier and Deep River Road crossings still lack usable approaches on both sides. Downtown, the waterfront and isolated residential sidewalks therefore remain distinct where there is no verified connection.
 
-Run `res://tests/verify_town_residents.gd` with isolated APPDATA containing `houseboat-144`. The full-world fixture checks placement, walking, pauses, retargeted skeletons and materials, transitions, guest presentation and late-join state over ENet.
+In a debug build, press **Shift+F7** in Solo or as host to toggle the graph overlay. Graph colors distinguish connected components, labels identify mapped stops, brighter lines show active routes and red marks blocked links.
+
+Run `res://tests/verify_town_residents.gd` with isolated APPDATA containing `houseboat-144`. The fixture runs twenty simulated minutes and reports journeys, waypoint movement, route recovery, graph connectivity and simulation cost. It also checks face-to-face passing, retargeted animation and late-join state over ENet.
 
 ## Implementation files
 
