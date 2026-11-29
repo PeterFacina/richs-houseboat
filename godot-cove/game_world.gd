@@ -1489,9 +1489,16 @@ func apply_region_arrival(bundle: Dictionary) -> void:
 	var at := Vector3(float(raw[0]), 0.0, float(raw[1]))
 	at.y = river.ground_height(at.x, at.z) + .12
 	var vehicle: Dictionary = bundle.get("vehicle_state", {})
+	var landing := clampi(int(bundle.get("destination_landing", 0)), 0,
+		campaign.landings.sites.size() - 1)
+	# Regional arrivals use the existing authored landing as their stable anchor.
+	# Boats berth alongside it; road vehicles and pedestrians arrive on its shore-side
+	# staging point instead of at an arbitrary manifest coordinate.
+	if landing > 0 and str(vehicle.get("kind", "foot")) != "boat":
+		at = campaign.landings.sites[landing].stand
+		at.y = river.ground_height(at.x, at.z) + .12
 	match str(vehicle.get("kind", "foot")):
 		"boat":
-			var landing := clampi(int(bundle.get("destination_landing", 0)), 0, campaign.landings.sites.size() - 1)
 			campaign.set_moored(landing)
 			campaign.move_person(landing, true)
 			campaign.save_berth(landing)
@@ -1513,6 +1520,14 @@ func apply_region_arrival(bundle: Dictionary) -> void:
 			player.global_position = at
 			player.velocity = Vector3.ZERO
 			player.reset_physics_interpolation()
+	# Suppress the destination's return prompt until the party has left its arrival
+	# area once. This prevents a boat berthed at a return gateway from immediately
+	# offering to undo the trip.
+	var arrival_position: Vector3 = vessel.center if str(vehicle.get("kind", "foot")) == "boat" else at
+	var arrival_gateway := river.region.gateway_near(Vector2(arrival_position.x, arrival_position.z),
+		str(bundle.get("mode", "road")))
+	region_gateway_id = str(arrival_gateway.get("id", ""))
+	region_gateway_cooldown_until = clock + 3.0
 	regional_transfer_in_progress = false
 	notify_angling("Arrived in %s." % str(bundle.destination_region).replace("_", " ").capitalize(), 4.0)
 

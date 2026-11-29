@@ -37,6 +37,17 @@ func verify() -> void:
 	else:
 		check(game.find_child("ChalkRiverLookout", true, false) != null,
 			"Chalk River lookout retained", failures)
+	game.apply_region_arrival({
+		"arrival_xz":[site.plot.x, site.plot.z],
+		"destination_landing":landing,
+		"mode":"river",
+		"vehicle_state":{"kind":"boat", "speed":8.0},
+		"destination_region":requested,
+	})
+	check(game.vessel.center.distance_to(site.berth) < .5,
+		"boat arrival is berthed at the authored destination dock", failures)
+	check(not game.region_gateway_id.is_empty(),
+		"return prompt remains suppressed until the arriving boat leaves the dock", failures)
 	if failures.is_empty():
 		print("REGION_DESTINATION_VERIFY PASS region=", requested)
 		quit(0)

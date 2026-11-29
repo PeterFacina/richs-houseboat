@@ -18,6 +18,16 @@ func _init() -> void:
 	var northwest := region.gateway("road_west_swisha")
 	check(northwest.destination_region == "swisha" and northwest.has("arrival_xz"),
 		"Swisha destination is transferable", failures)
+	var upstream := region.gateway("river_upstream_swisha")
+	check(region.contains_playable_point(Vector2(upstream.position_xz[0], upstream.position_xz[1])),
+		"upstream river prompt is reachable before containment", failures)
+	check(Vector2(upstream.position_xz[0], upstream.position_xz[1]).distance_to(Vector2(17700, 10000)) <= 240.0,
+		"upstream prompt covers the navigable channel boundary", failures)
+	var downstream := region.gateway("river_downstream_chalk_river_labs")
+	check(region.contains_playable_point(Vector2(downstream.position_xz[0], downstream.position_xz[1])),
+		"downstream river prompt is reachable before containment", failures)
+	check(Vector2(downstream.position_xz[0], downstream.position_xz[1]).distance_to(Vector2(20500, 12200)) <= 240.0,
+		"downstream prompt covers the navigable channel boundary", failures)
 	region.full_world = true
 	check(region.permits_motion(Vector2(14990, 12040), Vector2(1000, 1000)), "full-world motion bypass", failures)
 	check(region.gateway_near(Vector2(14962, 12021), "road").is_empty(), "full-world prompt bypass", failures)

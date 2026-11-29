@@ -34,7 +34,7 @@
       "destination_region": "swisha",
       "edge": "west",
       "position_xz": [14962.357, 12021.003],
-      "arrival_xz": [2700.0, 3400.0],
+      "arrival_xz": [2474.0, 3796.0],
       "trigger_radius": 72.0,
       "inward_xz": [0.86, 0.51]
     },
@@ -44,7 +44,7 @@
       "destination_region": "chalk_river_labs",
       "edge": "southeast",
       "position_xz": [18383.0, 15800.0],
-      "arrival_xz": [27680.0, 18860.0],
+      "arrival_xz": [27540.0, 18706.0],
       "trigger_radius": 72.0,
       "inward_xz": [-0.54, -0.84]
     },
@@ -53,9 +53,9 @@
       "mode": "river",
       "destination_region": "swisha",
       "edge": "upstream",
-      "position_xz": [16068.0, 10000.0],
-      "arrival_xz": [2474.0, 3650.0],
-      "trigger_radius": 110.0,
+      "position_xz": [17700.0, 10120.0],
+      "arrival_xz": [2474.0, 3796.0],
+      "trigger_radius": 240.0,
       "inward_xz": [0.0, 1.0]
     },
     {
@@ -63,9 +63,9 @@
       "mode": "river",
       "destination_region": "chalk_river_labs",
       "edge": "downstream",
-      "position_xz": [20500.0, 13206.0],
-      "arrival_xz": [27680.0, 18706.0],
-      "trigger_radius": 110.0,
+      "position_xz": [20380.0, 12200.0],
+      "arrival_xz": [27540.0, 18706.0],
+      "trigger_radius": 240.0,
       "inward_xz": [-1.0, 0.0]
     }
   ]

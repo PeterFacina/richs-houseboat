@@ -30,6 +30,9 @@ func verify() -> void:
 	check(arrived.river.region.id == "swisha", "Swisha region active", failures)
 	check(arrived.river.region.contains_playable_point(Vector2(arrived.player.global_position.x,
 		arrived.player.global_position.z)), "player arrived inside destination", failures)
+	var swisha_landing: Dictionary = arrived.campaign.landings.sites[3]
+	check(arrived.player.global_position.distance_to(swisha_landing.stand) < 2.0,
+		"road arrival uses the Swisha landing staging point", failures)
 	check(str(arrived.campaign.ledger.state.get("region_id", "")) == "swisha",
 		"destination persisted in save state", failures)
 	check(arrived.river.region.gateway("road_east_deep_river").destination_region == "deep_river",
