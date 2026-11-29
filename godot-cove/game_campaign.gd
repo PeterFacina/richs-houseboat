@@ -113,6 +113,7 @@ func setup(game_world: Node3D, new_game: bool) -> void:
 	crew.requested.connect(remote_request)
 	crew.state_received.connect(sync_guest)
 	crew.ship_received.connect(receive_ship)
+	crew.pedestrians_received.connect(receive_pedestrians)
 	crew.weather_received.connect(receive_weather)
 	crew.command_received.connect(receive_helm)
 	crew.result_received.connect(receive_result)
@@ -1971,7 +1972,14 @@ func send_weather() -> void:
 
 
 func send_ship() -> void:
-	crew.share_ship.rpc(ship_packet())
+	crew.send_ship_state(ship_packet())
+
+
+var remote_pedestrians := PackedVector3Array()
+
+
+func receive_pedestrians(state: PackedVector3Array) -> void:
+	remote_pedestrians = state
 
 
 func receive_ship(packet: Dictionary) -> void:
@@ -1979,6 +1987,8 @@ func receive_ship(packet: Dictionary) -> void:
 		game.river.wakes.receive(packet.get("wakes", PackedVector4Array()), float(packet.clock))
 		marina_fuel.receive(packet.get("pumps", []), not remote_ship.has("pumps"))
 		remote_ship = packet
+		if packet.has("pedestrians"):
+			remote_pedestrians = packet.pedestrians
 		crewplay.update_moving_parts(packet.get("deck", {}))
 		rich.remote_patrol = packet.get("rich", [])
 

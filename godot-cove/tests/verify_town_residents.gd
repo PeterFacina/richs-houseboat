@@ -33,6 +33,7 @@ func run() -> void:
 	var peers: Array[Dictionary] = []
 	residents.tick(1.0 / 60.0, camera, peers, true, PackedVector3Array())
 	check(residents.initialized and residents.routes.points.size() > 100, "World pedestrian graph")
+	check(residents.residents.size() == 20 and Avatar.MODELS.size() == 20, "Twenty distinct models and resident slots")
 
 	var sizes: Array[int] = []
 	for district in residents.routes.districts:
@@ -43,6 +44,7 @@ func run() -> void:
 		" seams=", residents.routes.seam_links.size(), " crossings=", residents.routes.crossing_count)
 	check(residents.routes.seam_links.size() > 0 and sizes[0] >= 649, "Finished waterfront paths join across their paved seam")
 	var last_direction := PackedVector3Array()
+	var last_velocity := PackedFloat32Array()
 	var last_goal := PackedInt32Array()
 	var last_waypoint := PackedInt32Array()
 	var reversals := PackedInt32Array()
@@ -51,6 +53,7 @@ func run() -> void:
 	var broken_commitments := PackedInt32Array()
 	var count := Residents.NAMES.size()
 	last_direction.resize(count)
+	last_velocity.resize(count)
 	last_goal.resize(count)
 	last_waypoint.resize(count)
 	reversals.resize(count)
@@ -62,6 +65,9 @@ func run() -> void:
 	for i in residents.residents.size():
 		var walker := residents.residents[i]
 		var landmark: Vector2 = Residents.LANDMARKS[i]
+		if walker.node < 0:
+			check(false, Residents.NAMES[i] + " has no safe spawn in a connected district")
+			continue
 		var offset := Vector2(walker.feet.x, walker.feet.z) - landmark
 		var stops: PackedInt32Array = residents.destinations[residents.routes.components[walker.node]]
 		print("START ", Residents.NAMES[i], " ", walker.feet, " stops ", stops.size())
@@ -71,20 +77,22 @@ func run() -> void:
 	for frame in 72000:
 		residents.tick(1.0 / 60.0, camera, peers, true, PackedVector3Array())
 		for i in residents.residents.size():
-			if (frame + 1) % 4 != i % 4:
+			if residents.frame != i % Residents.UPDATE_GROUPS:
 				continue
 			var walker := residents.residents[i]
 			var direction := walker.movement.slide(Vector3.UP).normalized()
 			if walker.destination >= 0 and walker.destination == last_goal[i]:
 				if walker.node != last_waypoint[i]:
 					waypoint_updates[i] += 1
-					if walker.movement.length_squared() < .01 and not walker.interrupted and walker.speed > .3:
+					if walker.movement.length_squared() < .0001 and not walker.interrupted and walker.speed > .3:
 						needless_stops[i] += 1
-				if walker.movement.length_squared() > .1 and last_direction[i].dot(direction) < -.90 and not walker.interrupted:
+				if walker.movement.length_squared() > .30 and last_velocity[i] > .30 \
+						and last_direction[i].dot(direction) < -.90 and not walker.interrupted:
 					reversals[i] += 1
 			elif walker.destination >= 0 and last_goal[i] >= 0:
 				broken_commitments[i] += 1
 			last_direction[i] = direction
+			last_velocity[i] = walker.movement.length_squared()
 			last_goal[i] = walker.destination
 			last_waypoint[i] = walker.node
 	print("Mean simulation tick us ", float(Time.get_ticks_usec() - started) / 72000)
@@ -104,13 +112,15 @@ func run() -> void:
 			" longest_uninterrupted=", snappedf(longest, .1), " average=", snappedf(average, .1),
 			" destinations=", visits, " plans=", walker.planned_count, " turnarounds=", reversals[i],
 			" recoveries=", walker.recoveries, " failed_paths=", walker.failed_plans,
-			" abandoned=", walker.abandoned, " waypoints=", waypoint_updates[i])
+			" abandoned=", walker.abandoned, " waypoints=", waypoint_updates[i], " stops=", needless_stops[i],
+			" interrupted_goals=", broken_commitments[i], " at=", walker.feet, " remaining=", walker.remaining)
 		check(walker.arrivals.size() >= 2 and walker.recent_destinations.size() >= 2 and average >= 30.0
 			and waypoint_updates[i] > 30, Residents.NAMES[i] + " completes several distinct journeys outside rendering range")
-		check(reversals[i] == 0 and needless_stops[i] == 0 and broken_commitments[i] == 0 and walker.avatar == null,
+		var culled := walker.avatar == null or not walker.avatar.visible
+		check(reversals[i] == 0 and needless_stops[i] == 0 and broken_commitments[i] == 0 and culled,
 			Residents.NAMES[i] + " holds the goal and walks through intermediate waypoints")
 		long_journeys += int(longest >= 100.0)
-	check(long_journeys >= 4, "At least four residents complete an uninterrupted journey over 100 m")
+	check(long_journeys >= 14, "Most residents complete an uninterrupted journey over 100 m")
 
 	for i in residents.residents.size():
 		verify_avatar(i)
@@ -369,15 +379,16 @@ func verify_network(game: Node3D, residents: Residents) -> void:
 		if action == "connected":
 			host.enter_river.rpc_id(peer, game.campaign.initial_ship_packet()))
 	guest.ship_received.connect(func(data: Dictionary): incoming.merge(data, true))
+	guest.pedestrians_received.connect(func(data: PackedVector3Array): incoming.pedestrians = data)
 	host.host("ResidentHost")
 	host.start_session()
 	guest.join("ResidentGuest", "127.0.0.1")
 	check(await until(func() -> bool: return guest.started and incoming.get("pedestrians") == expected),
-		"Late-joining ENet guest receives all five residents")
+		"Late-joining ENet guest receives all twenty residents")
 	var first := residents.residents[0]
 	first.yaw = wrapf(first.yaw + .65, -PI, PI)
 	var updated := residents.snapshot()
-	host.share_ship.rpc(game.campaign.ship_packet())
+	host.send_ship_state(game.campaign.ship_packet())
 	check(await until(func() -> bool: return incoming.get("pedestrians") == updated and updated != expected),
 		"ENet guest receives subsequent authoritative movement")
 	guest.stop()

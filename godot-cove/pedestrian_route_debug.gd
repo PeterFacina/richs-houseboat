@@ -51,7 +51,7 @@ func update_routes(delta: float, routes, residents: Array) -> void:
 		var walker = residents[i]
 		if walker.destination < 0 or not walker.feet.is_finite():
 			continue
-		var color: Color = ROUTE_COLORS[i]
+		var color: Color = ROUTE_COLORS[i % ROUTE_COLORS.size()]
 		var previous: Vector3 = walker.feet + HEIGHT
 		for next in range(walker.next, walker.path.size()):
 			var point: Vector3 = routes.points[walker.path[next]] + HEIGHT

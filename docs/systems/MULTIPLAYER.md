@@ -14,7 +14,7 @@ The campaign save records one Dab pen. The host checks pickup and drop requests 
 
 The host advances the saved calendar at the existing rate and includes it with regular ship updates. Guests use the host's calendar for the sky, water, exterior lighting and clock display. The host can use N to advance to the next 19:00 or 08:00. Pine Reach's Go at dusk trip advances to the next 19:00. These advances also pass time for calendar-driven activities.
 
-The host simulates Deep River residents. The existing ship stream carries resident positions, headings and walking velocities. The reliable initial ship state seeds late joiners. Guests render the received positions and leave route decisions to the host. See [Deep River residents](GAMEPLAY-POLISH.md#deep-river-residents).
+The host simulates Deep River residents. The reliable initial ship state seeds late joiners with all resident positions, headings and walking velocities. Live resident snapshots travel on a separate unreliable ordered stream to keep the expanded population from fragmenting ship updates. Guests render the received positions, and the host chooses routes. See [Deep River residents](GAMEPLAY-POLISH.md#deep-river-residents).
 
 ## Compatibility across the file rename
 

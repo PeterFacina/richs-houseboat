@@ -6,13 +6,25 @@ const MODELS: Array[String] = [
 	"res://pedestrians/NPC_01_Rick.glb", "res://pedestrians/NPC_02_Tyler.glb",
 	"res://pedestrians/NPC_03_Sarah.glb", "res://pedestrians/NPC_04_Linda.glb",
 	"res://pedestrians/NPC_05_Dave.glb",
+	"res://pedestrians/NPC_06_Mark.glb", "res://pedestrians/NPC_07_Emily.glb",
+	"res://pedestrians/NPC_08_Daniel.glb", "res://pedestrians/NPC_09_Jessica.glb",
+	"res://pedestrians/NPC_10_Robert.glb", "res://pedestrians/NPC_11_Amanda.glb",
+	"res://pedestrians/NPC_12_Frank.glb", "res://pedestrians/NPC_13_Carol.glb",
+	"res://pedestrians/NPC_14_Ben.glb", "res://pedestrians/NPC_15_Helen.glb",
+	"res://pedestrians/NPC_16_Michael.glb", "res://pedestrians/NPC_17_Priya.glb",
+	"res://pedestrians/NPC_18_Chris.glb", "res://pedestrians/NPC_19_Olivia.glb",
+	"res://pedestrians/NPC_20_George.glb",
 ]
 const AIM_CHILD := {
 	"clavicle": "upperarm", "upperarm": "lowerarm", "lowerarm": "hand",
 	"hand": "middle_01", "thigh": "calf", "calf": "foot", "foot": "ball",
 }
-const STRIDE_SCALE := [1.05, 1.18, 1.0, .87, 1.06]
-const FOOTWEAR := ["ankle_boots", "shoes02", "ballet_flats", "mj_cloth_shoes", "male_boots"]
+const STRIDE_SCALE := [1.05, 1.18, 1.0, .87, 1.06, 1.04, .96, 1.09, .98, 1.04,
+	.93, .95, .90, 1.13, .86, 1.06, .97, 1.12, 1.03, .94]
+const FOOTWEAR := ["ankle_boots", "shoes02", "ballet_flats", "mj_cloth_shoes", "male_boots",
+	"shoes01", "toigo_flats", "shoes01", "shoes02", "shoes03", "ballet_flats", "ankle_boots",
+	"toigo_flats", "shoes02", "mj_cloth_shoes", "shoes02", "toigo_flats", "shoes02", "shoes02", "shoes03"]
+const FORMAL_GAIT := [3, 4, 5, 7, 9, 10, 11, 12, 14, 19]
 
 var model: Node3D
 var skeleton: Skeleton3D
@@ -20,6 +32,7 @@ var established := false
 var stride := 0.0
 var idle_phase := 0.0
 var gait_weight := 0.0
+var pose_clock := 0.0
 var index := 0
 var bone_ids := PackedInt32Array()
 var alignments: Array[Quaternion] = []
@@ -44,8 +57,8 @@ func setup(character: int) -> void:
 	skeleton = model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
 	skeleton_to_model = global_transform.affine_inverse() * skeleton.global_transform
 	skeleton_axes = skeleton_to_model.basis.get_rotation_quaternion()
-	walk = MOTION.formal_frames if index in [3, 4] else MOTION.walk_frames
-	var source_stride: float = MOTION.formal_stride if index in [3, 4] else MOTION.walk_stride
+	walk = MOTION.formal_frames if index in FORMAL_GAIT else MOTION.walk_frames
+	var source_stride: float = MOTION.formal_stride if index in FORMAL_GAIT else MOTION.walk_stride
 	pelvis_height = skeleton.get_bone_global_rest(skeleton.find_bone("pelvis")).origin.length()
 	cycle_distance = source_stride * pelvis_height * skeleton_to_model.basis.get_scale().y / .917 * STRIDE_SCALE[index]
 	idle_phase = fposmod(.19 * index, 1.0)
@@ -74,7 +87,7 @@ func setup(character: int) -> void:
 	apply_pose()
 
 
-func present(feet: Vector3, movement: Vector3, yaw: float, delta: float) -> void:
+func present(feet: Vector3, movement: Vector3, yaw: float, delta: float, pose_interval := 0.0) -> void:
 	var heading := wrapf(yaw + PI, -PI, PI)
 	var snap := not established or global_position.distance_squared_to(feet) > 12.0
 	global_position = feet if snap else global_position.lerp(feet, 1.0 - exp(-delta * 22.0))
@@ -90,8 +103,12 @@ func present(feet: Vector3, movement: Vector3, yaw: float, delta: float) -> void
 		stride = fposmod(stride + delta * maxf(speed, pivot * .72) / cycle_distance, 1.0)
 	elif gait_weight == 0.0:
 		stride = .5 * (index % 2)
-	idle_phase = fposmod(idle_phase + delta / MOTION.idle_duration, 1.0)
-	apply_pose()
+	var idle_rate := 1.0 if index < 5 else .88 + .035 * (index % 7)
+	idle_phase = fposmod(idle_phase + delta * idle_rate / MOTION.idle_duration, 1.0)
+	pose_clock += delta
+	if snap or pose_clock >= pose_interval:
+		pose_clock = 0.0
+		apply_pose()
 	established = true
 
 
