@@ -24,6 +24,8 @@ var preferences := {"volume": .8, "sensitivity": 1.0, "fov": 78.0,
 	"fullscreen": false, "vsync": true, "fps": false, "hand_motion": .65,
 	"camera_smoothing": .55, "head_bob": .35, "weather_quality": 1.0, "particle_quality": .7,
 	"disable_weather_effects": false,
+	"high_visual_intensity": 1.0, "disable_high_distortion": false,
+	"disable_high_camera": false, "disable_high_fringe": false, "disable_high_audio": false,
 	"reflection_quality": .75, "fog_quality": 1.0, "water_detail": .5, "toggle_crouch": false, "aircraft_invert_pitch": false}
 var name_field: LineEdit
 var disable_weather_effects: CheckButton
@@ -271,6 +273,22 @@ func build_settings(settings: VBoxContainer) -> void:
 	slider(settings, "Hand motion", "hand_motion", 0, 1, .05)
 	slider(settings, "Camera smoothing", "camera_smoothing", 0, 1, .05)
 	slider(settings, "Head bob", "head_bob", 0, 1, .05)
+	slider(settings, "High Visual Effect Intensity", "high_visual_intensity", 0, 1, .05)
+	var high_options := {
+		"disable_high_distortion": "Disable Screen Distortion",
+		"disable_high_camera": "Disable Camera Sway and FOV Pulsation",
+		"disable_high_fringe": "Disable Chromatic Aberration",
+		"disable_high_audio": "Disable Altered Audio Effects",
+	}
+	for key: String in high_options:
+		var option := CheckButton.new()
+		option.text = high_options[key]
+		option.set_pressed_no_signal(preferences[key])
+		option.toggled.connect(func(disabled: bool):
+			preferences[key] = disabled
+			apply_settings()
+			persist())
+		settings.add_child(option)
 	disable_weather_effects = CheckButton.new()
 	disable_weather_effects.text = "Disable Weather Effects"
 	disable_weather_effects.set_pressed_no_signal(preferences.disable_weather_effects)
@@ -425,6 +443,14 @@ func apply_settings() -> void:
 		game.aircraft_steering.invert_pitch = preferences.aircraft_invert_pitch
 		game.mouse_sensitivity = .0022 * preferences.sensitivity
 		game.eye.fov = preferences.fov
+		game.cabin.base_fov = preferences.fov
+		game.cabin.high_visual_intensity = clampf(preferences.high_visual_intensity, 0, 1)
+		game.cabin.disable_high_distortion = preferences.disable_high_distortion
+		game.cabin.disable_high_camera = preferences.disable_high_camera
+		game.cabin.disable_high_fringe = preferences.disable_high_fringe
+		game.cabin.disable_high_audio = preferences.disable_high_audio
+		if preferences.disable_high_audio:
+			game.cabin.update_high_audio(0.0)
 		game.rig.motion_amount = preferences.hand_motion
 		game.camera_motion.smoothing = clampf(preferences.camera_smoothing, 0, 1)
 		game.camera_motion.bob_amount = clampf(preferences.head_bob, 0, 1)

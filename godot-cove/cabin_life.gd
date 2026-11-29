@@ -14,6 +14,15 @@ const Hands = preload("res://river_hands.gd")
 const Actions = preload("res://river_hand_actions.gd")
 const Props = preload("res://cabin_props.gd")
 const HIGH_SECONDS := 96.0
+const HIGH_PER_USE := .28
+const HIGH_RECOVERY_SECONDS := HIGH_SECONDS / HIGH_PER_USE
+const HIGH_STAGES := ["Lightly High", "Moderately High", "Very High", "Extremely High"]
+const HIGH_THOUGHTS := [
+	"Has the river always been this wide?",
+	"What was I supposed to be doing again?",
+	"That tree looks suspicious.",
+	"I should probably buy a boat.",
+]
 const GRAVITY := 11.8
 const BLACKOUT_SECONDS := 7.5
 const CLEAN_SECONDS := 2.15
@@ -61,8 +70,20 @@ var action_serial := 0
 var pen_in_hand := false
 var rig_model: Rig
 var reach := Vector3.ZERO
-var high_from := -100.0
 var high_until := 0.0
+var high_display := 0.0
+var high_visual_intensity := 1.0
+var disable_high_distortion := false
+var disable_high_camera := false
+var disable_high_fringe := false
+var disable_high_audio := false
+var base_fov := 78.0
+var high_reverb := AudioEffectReverb.new()
+var high_audio_active := false
+var thought_random := RandomNumberGenerator.new()
+var next_thought := 0.0
+var thought_until := 0.0
+var thought_index := -1
 var alcohol := 0.0
 var pending_alcohol := 0.0
 var drinks := 0
@@ -79,6 +100,9 @@ var shade: ColorRect
 var shade_label: Label
 var hint: Label
 var status: Label
+var high_meter: ProgressBar
+var high_stage: Label
+var high_thought: Label
 var mist_mesh: QuadMesh
 var liquid_mesh: SphereMesh
 
@@ -92,6 +116,10 @@ func setup(boat: Boat, character: CharacterBody3D, camera: Camera3D, map: Map,
 	river = map
 	effects = water_fx
 	random.randomize()
+	thought_random.randomize()
+	high_reverb.room_size = .24
+	high_reverb.damping = .65
+	high_reverb.wet = 0.0
 	build_galley()
 	build_viewmodel(rig)
 	build_hud(hud)
@@ -211,6 +239,26 @@ func build_hud(hud: Control) -> void:
 	vision.hide()
 	hint = text_label(hud, 19, Control.PRESET_CENTER, Vector4(-280, 46, 280, 78), HORIZONTAL_ALIGNMENT_CENTER)
 	status = text_label(hud, 16, Control.PRESET_BOTTOM_RIGHT, Vector4(-442, -84, -24, -35), HORIZONTAL_ALIGNMENT_RIGHT)
+	high_meter = ProgressBar.new()
+	high_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	high_meter.max_value = 1.0
+	high_meter.show_percentage = false
+	hud.add_child(high_meter)
+	high_meter.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	high_meter.offset_left = -90
+	high_meter.offset_right = 90
+	high_meter.offset_top = -158
+	high_meter.offset_bottom = -151
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("#a9ce88")
+	high_meter.add_theme_stylebox_override("fill", fill)
+	high_stage = text_label(hud, 16, Control.PRESET_CENTER_BOTTOM,
+		Vector4(-145, -185, 145, -159), HORIZONTAL_ALIGNMENT_CENTER)
+	high_thought = text_label(hud, 16, Control.PRESET_CENTER_BOTTOM,
+		Vector4(-240, -215, 240, -187), HORIZONTAL_ALIGNMENT_CENTER)
+	high_thought.hide()
+	high_meter.hide()
+	high_stage.hide()
 	shade = ColorRect.new()
 	shade.color = Color.BLACK
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -263,7 +311,8 @@ func update(delta: float, now: float, on_deck: bool, press: bool, held: bool) ->
 	update_cleaning(delta, on_deck and held and not busy())
 	update_action(delta)
 	update_sleeves()
-	update_camera()
+	update_camera(delta)
+	update_high_audio(0.0 if disable_high_audio else high_display)
 	update_feedback(on_deck)
 	return used
 
@@ -463,8 +512,7 @@ func finish_use() -> void:
 	holding.hide()
 	active = -1
 	if item == Props.Item.BONG or item == Props.Item.PEN:
-		high_from = clock
-		high_until = clock + HIGH_SECONDS
+		high_until = clock + minf(HIGH_RECOVERY_SECONDS, maxf(0.0, high_until - clock) + HIGH_SECONDS)
 		return
 	drinks += 1
 	pending_alcohol = minf(7.0 - alcohol, pending_alcohol + 1.0)
@@ -491,25 +539,32 @@ func update_condition(delta: float) -> void:
 		blackout_until = clock + BLACKOUT_SECONDS
 		hangover_until = blackout_until + 75.0
 		high_until = minf(high_until, clock)
+		high_display = 0.0
 		alcohol = minf(alcohol, 1.05)
 		pending_alcohol = 0.0
 		emit_signal("went_under")
 
 
-func update_camera() -> void:
-	var high := high_amount()
+func update_camera(delta: float) -> void:
+	var target := high_amount()
+	high_display = move_toward(high_display, target, delta * .22) if target > 0.0 else 0.0
+	var high := high_display * high_visual_intensity
+	var camera_high := 0.0 if disable_high_camera else high
 	var drunk := drink_amount()
 	var headache := smoothstep(0.0, 19.0, hangover_until - clock) if blackout_until <= clock else 0.0
 	var sick := clampf((vomit_until - clock) / 1.18, 0.0, 1.0)
 	var faint := blackout_alpha()
-	eye.v_offset = (sin(clock * 1.41) * .024 * drunk + sin(clock * 1.13) * .010 * high) - faint * .53
+	eye.fov = base_fov + sin(clock * 1.35) * 4.5 * camera_high
+	eye.v_offset = (sin(clock * 1.41) * .024 * drunk + sin(clock * 1.13) * .022 * camera_high) - faint * .53
 	eye.h_offset = sin(clock * 1.14) * .025 * drunk
 	camera_pitch = sin(clock * 1.99) * .019 * drunk - sin(sick * PI) * .15
-	camera_roll = sin(clock * 1.36) * (.052 * drunk + .009 * high) - faint * .19
+	camera_roll = sin(clock * 1.36) * (.052 * drunk + .018 * camera_high) - faint * .19
 	eye.rotation.z = camera_roll
 	vision.visible = high + drunk + headache > .009
 	if vision.visible:
 		vision_paint.set_shader_parameter("high", high)
+		vision_paint.set_shader_parameter("high_distortion", 0.0 if disable_high_distortion else high)
+		vision_paint.set_shader_parameter("high_fringe", 0.0 if disable_high_fringe else high)
 		vision_paint.set_shader_parameter("drunk", drunk)
 		vision_paint.set_shader_parameter("hangover", headache)
 		vision_paint.set_shader_parameter("clock", clock)
@@ -520,7 +575,31 @@ func update_camera() -> void:
 
 
 func high_amount() -> float:
-	return smoothstep(0.0, 6.0, clock - high_from) * smoothstep(0.0, 13.0, high_until - clock)
+	return clampf((high_until - clock) / HIGH_RECOVERY_SECONDS, 0.0, 1.0)
+
+
+func update_high_audio(intensity: float) -> void:
+	var enabled := intensity > .01
+	if enabled:
+		high_reverb.wet = intensity * .11
+	if enabled == high_audio_active:
+		return
+	high_audio_active = enabled
+	for bus_name in [&"Water", &"Weather", &"Ambience"]:
+		var bus := AudioServer.get_bus_index(bus_name)
+		if bus < 0:
+			continue
+		if enabled:
+			AudioServer.add_bus_effect(bus, high_reverb)
+		else:
+			for index in AudioServer.get_bus_effect_count(bus):
+				if AudioServer.get_bus_effect(bus, index) == high_reverb:
+					AudioServer.remove_bus_effect(bus, index)
+					break
+
+
+func _exit_tree() -> void:
+	update_high_audio(0.0)
 
 
 func drink_amount() -> float:
@@ -549,9 +628,23 @@ func update_feedback(on_deck: bool) -> void:
 		effects_text.append("Feeling sick  ·  Face over the rail or toward the deck")
 	elif vomit_until > clock:
 		effects_text.append("Feeling sick…")
-	if high_until > clock:
-		var seconds := ceili(high_until - clock)
-		effects_text.append("High  %d:%02d" % [seconds / 60, seconds % 60])
+	high_meter.visible = high_display > 0.0
+	high_stage.visible = high_meter.visible
+	if high_meter.visible:
+		high_meter.value = high_display
+		var stage := mini(floori(high_display * HIGH_STAGES.size()), HIGH_STAGES.size() - 1)
+		high_stage.text = "%s  ·  %d%%" % [HIGH_STAGES[stage], maxi(1, floori(high_display * 100.0))]
+	if high_display < .25:
+		next_thought = 0.0
+		thought_until = 0.0
+	elif next_thought == 0.0:
+		next_thought = clock + thought_random.randf_range(15.0, 30.0)
+	elif clock >= next_thought:
+		thought_index = (thought_index + thought_random.randi_range(1, HIGH_THOUGHTS.size() - 1)) % HIGH_THOUGHTS.size()
+		high_thought.text = HIGH_THOUGHTS[thought_index]
+		thought_until = clock + 3.5
+		next_thought = clock + thought_random.randf_range(30.0, 60.0)
+	high_thought.visible = clock < thought_until
 	if hangover_until > clock and blackout_until <= clock:
 		effects_text.append("Hungover")
 	elif alcohol > .29:
