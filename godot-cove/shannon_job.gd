@@ -1,6 +1,7 @@
 extends StaticBody3D
 
 signal spoken_to
+signal mowing_paid(amount: int)
 signal mowing_offered(day: int, commercial: bool)
 
 const Kit = preload("res://scenery.gd")
@@ -316,6 +317,7 @@ func interact() -> void:
 				return
 			game.notify_angling("Grass cutting  ·  +$%d" % paid, 4.0)
 			voice.say(FINISH, distance)
+			mowing_paid.emit(paid)
 
 
 func phone_offer_available() -> bool:

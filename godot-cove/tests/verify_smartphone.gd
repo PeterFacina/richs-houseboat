@@ -36,7 +36,7 @@ func exercise() -> void:
 		designs.item_selected.emit(2)
 		check(phone.preview_design == 2 and phone.design == 0, "Preview replaced the saved design")
 	await create_timer(.3).timeout
-	check(phone.screen == "Home" and phone.icons.size() == 7, "Preview should show seven graphical app icons")
+	check(phone.screen == "Home" and phone.icons.has(0) and phone.icons.has(6), "Preview should show seven graphical app icons")
 	check(phone.panel.get_child_count() == 1, "Switching pages should replace the previous screen")
 	var screenshot_dir := OS.get_environment("HOUSEBOAT_PHONE_CAPTURES")
 	if not screenshot_dir.is_empty() and DisplayServer.get_name() != "headless":
@@ -52,6 +52,9 @@ func exercise() -> void:
 	check(phone.handset.scale.x < 1.0 and phone.handset.position.y >= 0.0, "Phone should fit a compact viewport")
 	phone.size = original_size
 	phone.update_placement()
+	phone.show_screen("Contacts")
+	var empty_results: VBoxContainer = phone.body.get_node("ContactResults")
+	check(empty_results.get_child_count() == 1 and empty_results.get_child(0).get_child(0).get_child(0).text == "No contacts yet", "Missing empty Contacts state")
 	phone.close_phone()
 	await create_timer(.3).timeout
 	check(not phone.panel.visible and phone.clock_timer.is_stopped(), "Closed phone still visible or ticking")
@@ -71,9 +74,39 @@ func exercise() -> void:
 	check(shannon.status == shannon.Status.CUTTING, "Acceptance should start the canonical mowing job")
 	check(not shannon.respond_to_phone_offer(true), "Accepted offer should not start twice")
 
+	shannon.status = shannon.Status.RETURNING
+	shannon.interact()
+	var payments: Array = phone.profile.get_value("phone", "mowing_payments", [])
+	check(payments.size() == 1 and int(payments[0].amount) > 0, "Validated payment did not appear in Banking")
+	shannon.interact()
+	check(phone.profile.get_value("phone", "mowing_payments", []).size() == 1, "Mowing payment was recorded twice")
 	phone.show_phone()
+	phone.show_screen("Contacts")
+	var search: LineEdit = phone.body.get_node("ContactSearch")
+	var results: VBoxContainer = phone.body.get_node("ContactResults")
+	search.text_changed.emit("Public Works")
+	check(results.get_child(0).get_child(0) is HBoxContainer, "Occupation search missed Shannon")
+	search.text_changed.emit("Unknown contact")
+	check(results.get_child(0).get_child(0).get_child(0).text == "No matches", "Unmatched search did not show empty state")
+	search.text_changed.emit("")
+	var message_button: Button = results.get_child(0).get_child(0).get_child(2)
+	message_button.pressed.emit()
+	check(phone.screen == "Conversation" and phone.unread == 0, "Contact message button did not open the conversation")
+	for page in phone.APP_NAMES:
+		phone.show_screen(page)
+		await process_frame
+		await process_frame
+		check(phone.app_title.size.x > 100 and phone.app_title.size.y < 45, "App title wrapped or collapsed: " + page)
+		check(phone.app_back.size.y < 40, "App back button stretched: " + page)
+		if page == "Banking":
+			var amount: Label = phone.body.get_child(2).get_child(0).get_child(1)
+			check(amount.size.x >= amount.get_minimum_size().x and amount.size.y < 36, "Payment amount wrapped")
+		if not screenshot_dir.is_empty() and DisplayServer.get_name() != "headless":
+			await create_timer(.16).timeout
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(screenshot_dir.path_join(page + ".png"))
 	phone.show_screen("Messages")
-	check(phone.unread == 2, "The inbox preview should retain unread state")
+	check(phone.unread == 0, "The opened contact conversation should remain read")
 	phone.show_screen("Conversation")
 	check(phone.unread == 0 and not paused, "Reading should clear unread without pausing")
 	phone.show_screen("Camera")
@@ -91,7 +124,7 @@ func exercise() -> void:
 	var existing = load("res://smartphone.tscn").instantiate()
 	root.add_child(existing)
 	existing.setup(game, game.campaign.crew.local_profile)
-	check(existing.contact and existing.messages.size() == 2 and existing.unread == 0, "Phone state did not reload")
+	check(existing.contact and existing.messages.size() == phone.messages.size() and existing.unread == 0, "Phone state did not reload")
 	var other = load("res://smartphone.tscn").instantiate()
 	root.add_child(other)
 	other.setup(game, "different-phone-player")

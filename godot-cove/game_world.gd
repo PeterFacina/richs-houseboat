@@ -385,6 +385,7 @@ func _ready() -> void:
 		phone.show_phone(true))
 	shannon_job.spoken_to.connect(phone.meet_shannon)
 	shannon_job.mowing_offered.connect(phone.mowing_offered)
+	shannon_job.mowing_paid.connect(phone.record_mowing_payment)
 	if OS.is_debug_build():
 		cheats.setup_environment(self)
 	add_child(public_works)
@@ -531,7 +532,8 @@ func build_tension_display() -> void:
 func _input(event: InputEvent) -> void:
 	if phone.is_inside_tree():
 		if phone.opened:
-			var editing := get_viewport().gui_get_focus_owner() is TextEdit
+			var focus := get_viewport().gui_get_focus_owner()
+			var editing := focus is TextEdit or focus is LineEdit
 			if event is InputEventKey and event.pressed and not event.echo and (
 					event.physical_keycode == KEY_ESCAPE or (not editing and event.physical_keycode == phone.toggle_key())):
 				phone.close_phone()

@@ -31,6 +31,8 @@ var screen := "Home"
 var gallery_index := 0
 var handset: Control
 var glass: PanelContainer
+var app_title: Label
+var app_back: Button
 var travel := 1.0
 var navigation: Tween
 var icons: Dictionary = {}
@@ -38,7 +40,7 @@ var font := SystemFont.new()
 const PHONE_SIZE := Vector2(292, 504)
 const WEATHER = preload("res://river_weather.gd")
 const APP_NAMES := ["Contacts", "Messages", "Camera", "Weather", "Banking", "Calendar", "Notes"]
-const APP_COLORS := ["#3f797e", "#248360", "#445477", "#426dc4", "#7762b2", "#a34958", "#a56a35"]
+const APP_COLORS := ["#526ba5", "#169354", "#526077", "#277dc7", "#08796e", "#b63855", "#9a6810"]
 const ICON_PATHS := [
 	'<circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>',
 	'<path d="M3 5h18v12H10l-5 4v-4H3z"/><path d="M7 9h10m-10 4h6"/>',
@@ -116,6 +118,7 @@ func show_phone(as_preview := false) -> void:
 	old_mouse = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	opened = true
+	notice.hide()
 	preview = as_preview
 	preview_design = design
 	show_screen("Design Preview" if preview else "Home")
@@ -182,7 +185,7 @@ func add_message(sender: String, content: String) -> void:
 		messages.pop_front()
 	if sender != "You" and (not opened or screen != "Conversation"):
 		unread = mini(unread + 1, messages.size())
-		if not do_not_disturb:
+		if not do_not_disturb and not opened:
 			notice.text = "%s  •  New message" % sender
 			notice.show()
 			notice_timer.start(4.0)
@@ -223,9 +226,13 @@ func show_screen(page: String) -> void:
 	var sensors := label(sensor, "━  ●", 11)
 	sensors.autowrap_mode = TextServer.AUTOWRAP_OFF
 	sensors.add_theme_color_override("font_color", Color("#8190ab"))
-	var indicators := label(status, "▂▃▅  ▰", 13)
-	indicators.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var indicators := TextureRect.new()
+	indicators.texture = glyph("status", '<path d="M2 12v-2m3 2V8m3 4V6m3 6V4"/><rect x="16" y="5" width="12" height="7" rx="1.5"/><path d="M30 7v3M18 7h7m-7 2h7"/>', Vector2i(32, 16))
+	indicators.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	indicators.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status.add_child(indicators)
+	if page != "Home":
+		build_header(column, page)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -235,11 +242,7 @@ func show_screen(page: String) -> void:
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 9)
 	scroll.add_child(body)
-	if page != "Home":
-		var title := HBoxContainer.new()
-		body.add_child(title)
-		button(title, "‹", func(): show_screen("Messages" if page == "Conversation" else "Home"))
-		label(title, "Shannon Lapping" if page == "Conversation" else page, 22)
+
 	match page:
 		"Home":
 			build_home(appearance)
@@ -248,8 +251,8 @@ func show_screen(page: String) -> void:
 		"Messages":
 			if contact and not messages.is_empty():
 				var recent: Dictionary = messages.back()
-				var summary := "%s\n%s  ·  %s" % ["Shannon Lapping", recent.time, str(recent.text).left(27)]
-				contact_row(summary, func(): show_screen("Conversation"))
+				var summary := "%s  ·  %s" % [recent.time, str(recent.text).left(35)]
+				contact_row(body, "Shannon Lapping", summary, func(): show_screen("Conversation"))
 				if unread > 0:
 					label(body, "%d unread" % unread, 13)
 			else:
@@ -269,20 +272,11 @@ func show_screen(page: String) -> void:
 		"Camera":
 			build_camera()
 		"Weather":
-			var weather: Dictionary = game.campaign.ledger.state.weather
-			var kind := clampi(int(weather.get("kind", 0)), 0, WEATHER.NAMES.size() - 1)
-			label(body, WEATHER.NAMES[kind], 27)
-			var outlook := PackedStringArray()
-			for next: int in WEATHER.NEXT[kind]:
-				outlook.append(WEATHER.NAMES[next])
-			label(card(body), "Possible next conditions\n" + ", ".join(outlook))
+			build_weather()
 		"Calendar":
-			label(card(body), game.shannon_job.calendar.text, 21)
-			if game.shannon_job.phone_offer_available():
-				label(card(body), "Today  ·  Public Works mowing offer")
+			build_calendar()
 		"Banking":
-			label(body, "Campaign balance", 14)
-			label(card(body), "$%.2f" % (game.campaign.ledger.wallet_cents() / 100.0), 30)
+			build_banking()
 		"Notes":
 			build_notes()
 		"Design Preview":
@@ -306,6 +300,19 @@ func show_screen(page: String) -> void:
 	navigation.tween_property(body, "modulate:a", 1.0, .14)
 
 
+func build_header(column: VBoxContainer, page: String) -> void:
+	var parent_page := "Messages" if page == "Conversation" else "Home"
+	app_back = button(column, parent_page, func(): show_screen(parent_page))
+	app_back.icon = glyph("back", '<path d="m9 3-5 5 5 5"/>', Vector2i(14, 16))
+	app_back.flat = true
+	app_back.custom_minimum_size = Vector2(0, 27)
+	app_back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	app_back.add_theme_color_override("font_color", Color("#93c6ff"))
+	app_title = label(column, "Shannon Lapping" if page == "Conversation" else page, 24)
+	app_title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	app_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+
+
 func build_home(appearance: int) -> void:
 	var wall := PanelContainer.new()
 	wall.add_theme_stylebox_override("panel", surface(Color("#0e1727"), 18, 8))
@@ -314,7 +321,7 @@ func build_home(appearance: int) -> void:
 	var image := TextureRect.new()
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	image.texture = game.river.day_sky
+	image.texture = preload("res://phone_waterfront.png")
 	image.modulate = [Color("#a7c6cb"), Color("#c5caff"), Color("#7b8593")][appearance]
 	if wallpaper > 0:
 		image.modulate = [Color.WHITE, Color("#86bfcc"), Color("#886a9c")][wallpaper]
@@ -339,8 +346,18 @@ func build_home(appearance: int) -> void:
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		icon.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		icon.icon = app_icon(index)
-		var tile_color: Color = Color(APP_COLORS[index]) if appearance == 1 else COLORS[appearance].lightened(.19 if appearance == 0 else .08)
-		icon.add_theme_stylebox_override("normal", surface(tile_color, [10, 15, 12][appearance], 6))
+		var tile_color := Color(APP_COLORS[index])
+		tile_color = tile_color.darkened([.12, 0.0, .26][appearance])
+		var radius: int = [10, 15, 12][appearance]
+		var normal := surface(tile_color, radius, 6)
+		normal.border_color = tile_color.lightened(.27)
+		normal.border_width_top = 1
+		normal.shadow_color = Color(0, 0, 0, .38)
+		normal.shadow_size = 3
+		normal.shadow_offset = Vector2(0, 2)
+		icon.add_theme_stylebox_override("normal", normal)
+		icon.add_theme_stylebox_override("hover", surface(tile_color.lightened(.17), radius, 6))
+		icon.add_theme_stylebox_override("pressed", surface(tile_color.darkened(.18), radius, 6))
 		var caption := label(tile, app, 11)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if app == "Messages" and unread > 0:
@@ -355,37 +372,79 @@ func build_home(appearance: int) -> void:
 
 
 func app_icon(index: int) -> Texture2D:
-	if not icons.has(index):
+	return glyph(index, ICON_PATHS[index], Vector2i(25, 25), Vector2i(24, 24))
+
+
+func glyph(key: Variant, paths: String, dimensions: Vector2i, view := Vector2i.ZERO) -> Texture2D:
+	if not icons.has(key):
+		var area := dimensions if view == Vector2i.ZERO else view
 		var image := Image.new()
-		image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">%s</svg>' % ICON_PATHS[index])
-		icons[index] = ImageTexture.create_from_image(image)
-	return icons[index]
+		image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" fill="none" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">%s</svg>' % [dimensions.x, dimensions.y, area.x, area.y, paths])
+		icons[key] = ImageTexture.create_from_image(image)
+	return icons[key]
 
 
 func build_contacts() -> void:
-	if contact:
-		contact_row("Shannon Lapping\nPublic Works · Acquaintance", func(): show_screen("Conversation"))
-	else:
-		label(body, "Talk to Shannon at Public Works to add her contact.")
+	var search := LineEdit.new()
+	search.name = "ContactSearch"
+	search.placeholder_text = "Search contacts"
+	search.clear_button_enabled = true
+	search.custom_minimum_size.y = 35
+	search.add_theme_stylebox_override("normal", surface(Color("#263245"), 11, 8))
+	body.add_child(search)
+	var results := VBoxContainer.new()
+	results.name = "ContactResults"
+	results.add_theme_constant_override("separation", 7)
+	body.add_child(results)
+	search.text_changed.connect(func(query: String): filter_contacts(results, query))
+	filter_contacts(results, "")
+
+
+func filter_contacts(results: VBoxContainer, query: String) -> void:
+	for child in results.get_children():
+		results.remove_child(child)
+		child.queue_free()
+	var term := query.strip_edges().to_lower()
+	var count := 0
+	if contact and (term.is_empty() or "shannon lapping public works".contains(term)):
+		contact_row(results, "Shannon Lapping", "Public Works", func(): show_screen("Conversation"))
+		count += 1
 	var roster: Dictionary = game.campaign.crew.people
 	for peer: Variant in roster:
-		if int(peer) != game.campaign.crew.my_id():
-			label(card(body), "%s\nCrew member" % str(roster[peer].name))
+		var member := str(roster[peer].name)
+		if int(peer) != game.campaign.crew.my_id() and (term.is_empty() or member.to_lower().contains(term)):
+			contact_row(results, member, "Crew member")
+			count += 1
+	if count == 0:
+		var empty := VBoxContainer.new()
+		card(results).add_child(empty)
+		label(empty, "No contacts yet" if term.is_empty() else "No matches", 17)
+		label(empty, "Talk to Shannon at Public Works to add her number." if term.is_empty() else "Try another name or occupation.", 13)
 
 
-func contact_row(text: String, action: Callable) -> void:
+func contact_row(parent: Control, title: String, detail: String, action := Callable()) -> void:
 	var row := HBoxContainer.new()
-	card(body).add_child(row)
+	card(parent).add_child(row)
+	row.add_theme_constant_override("separation", 8)
 	var avatar := PanelContainer.new()
-	avatar.add_theme_stylebox_override("panel", surface(Color("#466587"), 20, 6))
+	avatar.custom_minimum_size = Vector2(36, 36)
+	avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	avatar.add_theme_stylebox_override("panel", surface(Color("#486084"), 18, 3))
 	row.add_child(avatar)
-	label(avatar, "SL", 15)
-	var contact_button := button(row, text, action)
-	contact_button.flat = true
-	contact_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	contact_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	contact_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
+	label(avatar, title.left(1).to_upper(), 15).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var copy := VBoxContainer.new()
+	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(copy)
+	var name_label := label(copy, title, 16)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label(copy, detail, 12)
+	if action.is_valid():
+		var message := button(row, "", action)
+		message.icon = app_icon(1)
+		message.tooltip_text = "Open conversation"
+		message.flat = true
+		message.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 func build_camera() -> void:
 	var gallery := "user://river_album"
@@ -421,6 +480,72 @@ func build_camera() -> void:
 		gallery_index = 0
 		close_phone()
 		game.campaign.crewplay.snapshot_requested = true)
+
+func build_weather() -> void:
+	var state: Dictionary = game.campaign.ledger.state
+	var kind := clampi(int(state.weather.get("kind", 0)), 0, WEATHER.NAMES.size() - 1)
+	var current := VBoxContainer.new()
+	card(body, Color("#23486c")).add_child(current)
+	var graphic := TextureRect.new()
+	var paths: String = ICON_PATHS[3]
+	match kind:
+		WEATHER.CLEAR:
+			paths = '<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>'
+		WEATHER.RAIN, WEATHER.HEAVY, WEATHER.STORM:
+			paths = '<path d="M6 14h12a3 3 0 0 0 0-6h-1a5 5 0 0 0-9-2 4 4 0 1 0-2 8zm2 3-1 3m6-3-1 3m6-3-1 3"/>'
+	graphic.texture = glyph("weather_%d" % kind, paths, Vector2i(48, 48), Vector2i(24, 24))
+	graphic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	current.add_child(graphic)
+	label(current, WEATHER.NAMES[kind], 23).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label(body, "Possible next conditions", 14)
+	for next: int in WEATHER.NEXT[kind]:
+		label(card(body), WEATHER.NAMES[next], 14)
+
+
+func build_calendar() -> void:
+	const DAYS = preload("res://mowing_routes.gd").DAYS
+	var day := posmod(game.shannon_job.current_day(), DAYS.size())
+	label(body, "This week", 14)
+	var week := HBoxContainer.new()
+	card(body).add_child(week)
+	for index in DAYS.size():
+		var marker := label(week, str(DAYS[index]).left(1), 14)
+		marker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if index == day:
+			marker.add_theme_color_override("font_color", Color("#93c6ff"))
+	label(body, game.shannon_job.calendar.text, 18)
+	if game.shannon_job.phone_offer_available():
+		label(card(body), "Today  ·  Public Works mowing offer")
+	else:
+		label(card(body), "No appointments")
+
+
+func record_mowing_payment(amount: int) -> void:
+	var payments: Array = profile.get_value("phone", "mowing_payments", [])
+	payments.push_front({"amount": amount, "when": game.shannon_job.calendar.text})
+	if payments.size() > 10:
+		payments.pop_back()
+	profile.set_value("phone", "mowing_payments", payments)
+	save_phone()
+
+
+func build_banking() -> void:
+	var balance := VBoxContainer.new()
+	card(body, Color("#174a4a")).add_child(balance)
+	label(balance, "Campaign balance", 14)
+	label(balance, "$%.2f" % (game.campaign.ledger.wallet_cents() / 100.0), 30)
+	label(body, "Public Works payments", 15)
+	var payments: Array = profile.get_value("phone", "mowing_payments", [])
+	if payments.is_empty():
+		label(body, "Payments appear after you finish a mowing route.", 13)
+	for payment: Dictionary in payments:
+		var line := HBoxContainer.new()
+		card(body).add_child(line)
+		label(line, str(payment.when), 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var amount := label(line, "+$%d" % int(payment.amount), 15)
+		amount.autowrap_mode = TextServer.AUTOWRAP_OFF
+
 
 func build_notes() -> void:
 	var notes := TextEdit.new()
