@@ -891,6 +891,7 @@ func step_boat(delta: float, rudder: float) -> void:
 	vessel.top_speed = vessel.speed_limit(ledger.state.tow) * (1.18 if rebuilt_engine else 1.0)
 	var before := vessel.center
 	vessel.sail(delta, game.clock, captain != 0 or game.driving, rudder * (1.0 + skill_effect(captain, "experienced_captain") / 100.0))
+	update_helm_instruments(vessel)
 	if dock < 0 and absf(vessel.throttle) > .1 and absf(vessel.speed) > .3:
 		var distance := before.distance_to(vessel.center)
 		travel_progress(captain, "boat", distance, 20.0 * delta)
@@ -938,6 +939,26 @@ func consume_power(delta: float) -> void:
 		state.charge = maxf(0.0, state.charge - delta * .002)
 	if crewplay.lamp_on:
 		state.charge = maxf(0.0, state.charge - delta * .0019)
+
+
+func update_helm_instruments(vessel: Boat) -> void:
+	if not is_instance_valid(vessel.helm_console):
+		return
+	var charge_fraction := clampf(ledger.state.charge / maxf(capacity(), .001), 0.0, 1.0)
+	# The ledger models remaining charge rather than terminal voltage. Show the
+	# corresponding resting voltage for a nominal 12 V lead-acid battery.
+	var bus_voltage := 11.4 + charge_fraction * 1.2
+	var fuel_fraction := clampf(ledger.state.fuel / Ledger.FUEL_CAPACITY, 0.0, 1.0)
+	vessel.helm_console.update_instruments(
+		vessel.speed,
+		vessel.requested_throttle if game.driving else vessel.throttle,
+		vessel.motor.rpm,
+		vessel.ignition == Boat.Ignition.RUN,
+		fuel_fraction,
+		charge_fraction,
+		bus_voltage,
+		vessel.mooring.anchor.is_finite() and vessel.mooring.anchor_down,
+		ledger.state.pump_on and ledger.has_upgrade("pump"))
 
 
 func update_target() -> void:
@@ -2105,7 +2126,7 @@ func tick_client_ship(delta: float) -> void:
 	boat.update_motor(delta)
 	if boat.mooring.secured() and game.driving:
 		boat.neutral_throttle()
-	boat.helm_console.update_instruments(boat.speed, boat.requested_throttle if game.driving else boat.throttle)
+	update_helm_instruments(boat)
 
 
 func button_selected(action: String, value: Variant) -> void:
