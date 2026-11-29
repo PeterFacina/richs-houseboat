@@ -16,6 +16,7 @@ const MarinaCars = preload("res://marina_cars.gd")
 const Wharf = preload("res://marina_wharf.gd")
 const Backpack = preload("res://river_backpack.gd")
 const Cheats = preload("res://river_cheats.gd")
+const Smartphone = preload("res://smartphone.tscn")
 const LawnMower = preload("res://lawn_mower.gd")
 const ShannonJob = preload("res://shannon_job.gd")
 const TownResidents = preload("res://town_residents.gd")
@@ -96,6 +97,7 @@ var quest_debugger
 var marina_cars: MarinaCars
 var backpack: Backpack
 var cheats: Cheats
+var phone := Smartphone.instantiate()
 var cheat_mouse_mode := Input.MOUSE_MODE_VISIBLE
 var backpack_mouse_mode := Input.MOUSE_MODE_VISIBLE
 var rig_slot := 0
@@ -376,6 +378,14 @@ func _ready() -> void:
 	cheat_center.add_child(cheats)
 	cheats.dismissed.connect(close_cheats)
 	cheats.test_cash_requested.connect(campaign.add_test_cash)
+	hud.add_child(phone)
+	phone.setup(self, campaign.crew.local_profile)
+	cheats.phone_preview_requested.connect(func():
+		close_cheats()
+		phone.show_phone(true))
+	shannon_job.spoken_to.connect(phone.meet_shannon)
+	shannon_job.mowing_offered.connect(phone.mowing_offered)
+	shannon_job.mowing_paid.connect(phone.record_mowing_payment)
 	if OS.is_debug_build():
 		cheats.setup_environment(self)
 	add_child(public_works)
@@ -520,6 +530,19 @@ func build_tension_display() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if phone.is_inside_tree():
+		if phone.opened:
+			var focus := get_viewport().gui_get_focus_owner()
+			var editing := focus is TextEdit or focus is LineEdit
+			if event is InputEventKey and event.pressed and not event.echo and (
+					event.physical_keycode == KEY_ESCAPE or (not editing and event.physical_keycode == phone.toggle_key())):
+				phone.close_phone()
+				get_viewport().set_input_as_handled()
+			return
+		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == phone.toggle_key() and play_input() and not chart.visible and not fish_guide.visible and not cabin.busy() and not tennis.active:
+			phone.show_phone()
+			get_viewport().set_input_as_handled()
+			return
 	if OS.is_debug_build() and is_instance_valid(town_residents) and event is InputEventKey \
 			and event.pressed and not event.echo and event.shift_pressed and event.physical_keycode == KEY_F7:
 		town_residents.toggle_route_debug()
@@ -638,6 +661,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if phone.opened:
+		return
 	if event is InputEventMouseMotion:
 		camera_motion.restore(eye)
 	if tennis.active:
@@ -1042,7 +1067,7 @@ func _process(delta: float) -> void:
 
 
 func menu_blocks_play() -> bool:
-	return notebook.visible or story_offer.visible or properties.panel.visible or skill_screen.panel.visible \
+	return phone.opened or notebook.visible or story_offer.visible or properties.panel.visible or skill_screen.panel.visible \
 		or pause_menu.visible or backpack.inventory.visible or cheats.visible or campaign.controls_blocked() \
 		or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 		or (is_instance_valid(quest_debugger) and quest_debugger.panel.visible)

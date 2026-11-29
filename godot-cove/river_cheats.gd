@@ -1,6 +1,7 @@
 extends PanelContainer
 
 signal dismissed
+signal phone_preview_requested
 signal test_cash_requested
 
 var flight: CheckButton
@@ -62,6 +63,10 @@ func _ready() -> void:
 	disable_weather_effects = CheckButton.new()
 	disable_weather_effects.text = "Disable Weather Effects"
 	rows.add_child(disable_weather_effects)
+	var phone_preview := Button.new()
+	phone_preview.text = "Preview smartphone designs"
+	phone_preview.pressed.connect(func(): phone_preview_requested.emit())
+	rows.add_child(phone_preview)
 	var close := Button.new()
 	close.text = "Resume   F2"
 	close.pressed.connect(func(): dismissed.emit())

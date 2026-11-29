@@ -1,5 +1,9 @@
 extends StaticBody3D
 
+signal spoken_to
+signal mowing_paid(amount: int)
+signal mowing_offered(day: int, commercial: bool)
+
 const Kit = preload("res://scenery.gd")
 const Voice = preload("res://shannon_voice.gd")
 const Routes = preload("res://mowing_routes.gd")
@@ -142,6 +146,7 @@ func update_clock(delta: float) -> void:
 
 
 func clear_job() -> void:
+	route_name = ""
 	if is_instance_valid(markers):
 		markers.queue_free()
 	markers = null
@@ -263,6 +268,7 @@ func prompt() -> String:
 
 
 func interact() -> void:
+	spoken_to.emit()
 	if game.campaign.crew.is_guest():
 		game.notify_angling("Shannon's mowing job is available to the host.", 3.5)
 		return
@@ -278,6 +284,7 @@ func interact() -> void:
 			job_state = game.campaign.ledger.state
 			status = Status.OFFERED
 			voice.say(OFFER, distance)
+			mowing_offered.emit(job_day, commercial)
 		Status.OFFERED:
 			if current_day() != job_day or not is_same(job_state, game.campaign.ledger.state):
 				clear_job()
@@ -310,6 +317,21 @@ func interact() -> void:
 				return
 			game.notify_angling("Grass cutting  ·  +$%d" % paid, 4.0)
 			voice.say(FINISH, distance)
+			mowing_paid.emit(paid)
+
+
+func phone_offer_available() -> bool:
+	return not game.campaign.crew.is_guest() and status == Status.OFFERED and current_day() == job_day and is_same(job_state, game.campaign.ledger.state)
+
+
+func respond_to_phone_offer(accept: bool) -> bool:
+	if not phone_offer_available():
+		return false
+	if not accept:
+		clear_job()
+		return true
+	interact()
+	return status == Status.CUTTING
 
 
 func begin_job() -> void:
