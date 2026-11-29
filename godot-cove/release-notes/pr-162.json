@@ -1,0 +1,9 @@
+{
+  "pr": 162,
+  "player_facing": true,
+  "bullets": [
+    "Deep River now loads as its own playable region while keeping the town, marina, beaches, golf course, forests and boating water at their original scale.",
+    "Walking, swimming, cars and boats share regional boundaries, with working two-way travel at Highway 17 and river exits.",
+    "Swisha and Chalk River Laboratories now load as playable regions while preserving vehicles, passengers, saves, contracts and multiplayer sessions."
+  ]
+}

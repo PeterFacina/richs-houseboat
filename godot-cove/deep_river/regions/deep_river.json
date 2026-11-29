@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "region_id": "deep_river",
+  "coordinate_system": "source_world_metres_xz",
+  "playable_boundary": {
+    "minimum_xz": [14500.0, 10000.0],
+    "maximum_xz": [20500.0, 15800.0],
+    "polygon_xz": [
+      [14940.0, 12010.0], [15020.0, 11120.0], [16068.0, 10000.0],
+      [18120.0, 10000.0], [19740.0, 10540.0], [20500.0, 11920.0],
+      [20500.0, 13206.0], [20080.0, 14180.0], [19540.0, 15140.0],
+      [18383.0, 15800.0], [17620.0, 15120.0], [17120.0, 14220.0],
+      [15820.0, 13720.0], [14500.0, 12920.0]
+    ]
+  },
+  "compatibility_landing_islands": [
+    {
+      "id": "swisha_contract_landing",
+      "minimum_xz": [2300.0, 3550.0],
+      "maximum_xz": [2650.0, 3970.0],
+      "purpose": "Existing ferry, save, landing and regional contract compatibility only"
+    },
+    {
+      "id": "chalk_river_contract_landing",
+      "minimum_xz": [27350.0, 18480.0],
+      "maximum_xz": [27740.0, 18920.0],
+      "purpose": "Existing ferry, save, landing and regional contract compatibility only"
+    }
+  ],
+  "gateways": [
+    {
+      "id": "road_west_swisha",
+      "mode": "road",
+      "destination_region": "swisha",
+      "edge": "west",
+      "position_xz": [14962.357, 12021.003],
+      "trigger_line_xz": [[15020.0,11120.0],[16068.0,10000.0],[18120.0,10000.0],[19740.0,10540.0]],
+      "arrival_xz": [2474.0, 3796.0],
+      "trigger_radius": 180.0,
+      "inward_xz": [0.86, 0.51]
+    },
+    {
+      "id": "road_east_chalk_river_labs",
+      "mode": "road",
+      "destination_region": "chalk_river_labs",
+      "edge": "southeast",
+      "position_xz": [18383.0, 15800.0],
+      "trigger_line_xz": [[19740.0,10540.0],[20500.0,11920.0],[20500.0,13206.0],[20080.0,14180.0],[19540.0,15140.0],[18383.0,15800.0],[17620.0,15120.0]],
+      "arrival_xz": [27540.0, 18706.0],
+      "trigger_radius": 180.0,
+      "inward_xz": [-0.54, -0.84]
+    },
+    {
+      "id": "river_upstream_swisha",
+      "mode": "river",
+      "destination_region": "swisha",
+      "edge": "upstream",
+      "position_xz": [17700.0, 10120.0],
+      "trigger_line_xz": [[15020.0,11120.0],[16068.0,10000.0],[18120.0,10000.0],[19740.0,10540.0]],
+      "arrival_xz": [2474.0, 3796.0],
+      "trigger_radius": 420.0,
+      "inward_xz": [0.0, 1.0]
+    },
+    {
+      "id": "river_downstream_chalk_river_labs",
+      "mode": "river",
+      "destination_region": "chalk_river_labs",
+      "edge": "downstream",
+      "position_xz": [20380.0, 12200.0],
+      "trigger_line_xz": [[19740.0,10540.0],[20500.0,11920.0],[20500.0,13206.0],[20080.0,14180.0],[19540.0,15140.0],[18383.0,15800.0],[17620.0,15120.0]],
+      "arrival_xz": [27540.0, 18706.0],
+      "trigger_radius": 420.0,
+      "inward_xz": [-1.0, 0.0]
+    }
+  ]
+}

@@ -10,6 +10,7 @@ signal weather_received(state: Dictionary, minute: float)
 signal result_received(message: String, board_at: int, use_boat: bool)
 signal rich_heard(line_id: String, toward: Vector3)
 signal member_left(peer: int)
+signal region_received(bundle: Dictionary)
 
 const Avatar = preload("res://crew_avatar.gd")
 const Idle = preload("res://character_idle.gd")
@@ -210,6 +211,12 @@ func enter_river(initial_ship: Dictionary) -> void:
 			weather_received.emit(initial_ship.weather, float(initial_ship.work_minutes))
 		started = true
 		changed.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func transfer_region(bundle: Dictionary) -> void:
+	if mode == "guest" and int(bundle.get("schema_version", 0)) == 2:
+		region_received.emit(bundle)
 
 
 @rpc("any_peer", "call_remote", "reliable")
