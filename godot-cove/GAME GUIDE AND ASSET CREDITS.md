@@ -93,6 +93,10 @@ Deep River uses edited [CC0 1.0](https://creativecommons.org/publicdomain/zero/1
 | Wind | Nox_Sound, [Ambiance Wind Forest Trees Loop 01](https://freesound.org/people/Nox_Sound/sounds/530908/) |
 | Thunder | Dave Welsh, an edited eight-second excerpt from [Thunder Clap OWB KY 441x16](https://freesound.org/people/Dave%20Welsh/sounds/194364/) |
 
+## Pedestrians
+
+The five roaming Deep River pedestrians use MPFB models and Quaternius locomotion. See [pedestrian asset credits](pedestrians/CREDITS.md) for the source, licences and garment attribution.
+
 ## Zero Turn controls
 
 While seated, use W/S to drive, A/D to steer, Q/R to lower or raise the throttle, X for the blades, C to change the camera view, and E to dismount. The throttle indicator shows Low, Normal, High, or Transport.

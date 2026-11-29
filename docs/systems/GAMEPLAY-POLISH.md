@@ -32,13 +32,13 @@ In a Godot debug build, the solo player or crew host can open **F2 → Environme
 
 ## Deep River residents
 
-Twenty fictional residents leave residential entrances in the morning, walk to stops along connected sidewalks and waterfront paths, and return home in the evening. Stable house assignments come from the mapped entrances and walkable approaches. Departure times vary by resident, day and weekend. When a player is near or has a clear view of an entrance, the resident waits before appearing or stepping out of view. House interiors are implicit.
+Rick, Tyler, Sarah, Linda and Dave walk local routes near Godfather’s Pizza, Giant Tiger, downtown Champlain Street and Riverbank Park. Each resident chooses between fixed stops on the nearby pedestrian graph and pauses for a short random interval on arrival.
 
-[Town residents](../../godot-cove/town_residents.gd) controls departures, walking, pauses and recovery. [Pedestrian routes](../../godot-cove/pedestrian_routes.gd) builds its graph from mapped walk surfaces, using the residential builder's front entrances. Route candidates keep home walkups clear of traffic lanes. When a resident finds a blocked link, the host removes it from all routes until a collision check confirms it has reopened. Residents turn for home at the next sidewalk point when their evening schedule starts. Each physics frame handles route selection for one of four resident groups. Distant residents update less frequently, and avatars are animated close to the local player. The host owns resident motion on crew trips and sends positions and headings with ship state, including the reliable initial packet.
+[Town residents](../../godot-cove/town_residents.gd) controls walking, pauses and recovery. [Pedestrian routes](../../godot-cove/pedestrian_routes.gd) builds the graph from mapped sidewalks and trails. Vehicle and building collision queries can temporarily close a blocked link. A resident yields to nearby pedestrians and can retreat to the previous node to try a different route. Distant residents update less frequently, and the five [MPFB avatars](../../godot-cove/pedestrians/pedestrian_avatar.gd) animate near the local player using shared walk and idle pose samples. The host owns resident motion on crew trips and sends positions, headings and velocities with ship state, including the reliable initial packet.
 
 Routes cover connected pieces of the existing sidewalks and Riverbank Park paths. The Laurier and Deep River Road crossing markings currently lack connected walk approaches on both sides of the graph. Crossing coverage needs map work. Dialogue, persistent relationships, activity-specific routines and weather responses remain future work.
 
-Run `res://tests/verify_town_residents.gd` with isolated APPDATA containing `houseboat-144`. The full-world fixture checks resident distribution, departures, actual walking, shared blocked-route recovery, repeat trips through the afternoon, evening returns, and late-join state over ENet.
+Run `res://tests/verify_town_residents.gd` with isolated APPDATA containing `houseboat-144`. The full-world fixture checks placement, walking, pauses, retargeted skeletons and materials, transitions, guest presentation and late-join state over ENet.
 
 ## Implementation files
 
