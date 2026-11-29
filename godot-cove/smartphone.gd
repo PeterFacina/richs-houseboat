@@ -390,9 +390,10 @@ func contact_row(text: String, action: Callable) -> void:
 func build_camera() -> void:
 	var gallery := "user://river_album"
 	var photos := PackedStringArray()
-	for filename: String in DirAccess.get_files_at(gallery):
-		if filename.begins_with("River ") and filename.ends_with(".png"):
-			photos.append(filename)
+	if DirAccess.dir_exists_absolute(gallery):
+		for filename: String in DirAccess.get_files_at(gallery):
+			if filename.begins_with("River ") and filename.ends_with(".png"):
+				photos.append(filename)
 	photos.reverse()
 	if not photos.is_empty():
 		gallery_index = clampi(gallery_index, 0, photos.size() - 1)
