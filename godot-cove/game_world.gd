@@ -632,6 +632,13 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var key: Key = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+	if key == KEY_Y and driving and vessel == campaign.princecraft and play_input() and not chart.visible:
+		if vessel.ignition == Boat.Ignition.RUN:
+			campaign.request("boat_ignition", "stop")
+		elif vessel.ignition == Boat.Ignition.OFF:
+			campaign.request("boat_ignition", "crank")
+		get_viewport().set_input_as_handled()
+		return
 	if cheats.visible:
 		if key == KEY_F2 or key == KEY_ESCAPE:
 			close_cheats()
@@ -1019,6 +1026,7 @@ func _physics_process(delta: float) -> void:
 		river.set_prop_wash(vessel.motor.prop.global_position, vessel.motor.wash_direction(), vessel.motor.thrust)
 	else:
 		river.set_prop_wash(Vector3.ZERO, Vector3.BACK, 0.0)
+	river.update_princecraft_water(vessel if vessel == campaign.princecraft and vessel.visible else null, delta)
 	river.update_water(viewpoint, clock)
 	river.update_grass(eye.global_position, graphics.level)
 	effects.update_bow_spray(vessel, eye.global_position, clock, absf(vessel.speed), river.wave_wind)
@@ -1739,7 +1747,13 @@ func update_helm_throttle(delta: float, has_input: bool) -> void:
 
 
 func helm_focused() -> bool:
-	return near_wheel() and campaign.aiming(vessel.helm_wheel.global_position, 2.35, .78, vessel)
+	if not near_wheel():
+		return false
+	if campaign.aiming(vessel.helm_wheel.global_position, 2.35, .78, vessel):
+		return true
+	return vessel == campaign.princecraft and (player.global_position.distance_to(
+		vessel.to_global(vessel.helm_anchor())) < .72 or campaign.aiming(
+		vessel.to_global(vessel.helm_anchor() + Vector3.UP * .28), 2.35, .78, vessel))
 
 
 func at_ignition_key() -> bool:
@@ -1747,6 +1761,12 @@ func at_ignition_key() -> bool:
 
 
 func update_ignition(delta: float, has_input: bool) -> void:
+	if has_input and interact_pressed and driving and vessel == campaign.princecraft:
+		if vessel.ignition != Boat.Ignition.RUN:
+			interact_pressed = false
+			if vessel.ignition == Boat.Ignition.OFF:
+				campaign.request("boat_ignition", "crank")
+			return
 	var focused := has_input and at_ignition_key()
 	if focused and vessel.ignition == Boat.Ignition.RUN:
 		ignition_hold = -1.0
@@ -2831,7 +2851,8 @@ func show_context(legacy_hint: String) -> void:
 			kind = "pickup"
 		reticle.present(kind, &"interact", title)
 	elif driving and not cabin.busy():
-		reticle.present("vehicle", &"interact", "Leave helm")
+		var title := "Start engine" if vessel == campaign.princecraft and vessel.ignition == Boat.Ignition.OFF else "Leave helm"
+		reticle.present("vehicle", &"interact", title)
 	elif not campaign.amenities.focus_kind.is_empty():
 		var amenity := campaign.amenities.focus_kind
 		reticle.present("equipment" if amenity != "occupied" else "disabled", &"interact", campaign.amenities.action_label(amenity))
@@ -2843,10 +2864,11 @@ func show_context(legacy_hint: String) -> void:
 
 func update_hud() -> void:
 	var piloting := helicopter.my_seat() == 0
-	ignition_prompt.visible = play_input() and at_ignition_key()
+	ignition_prompt.visible = play_input() and at_ignition_key() \
+		and (vessel != campaign.princecraft or vessel.ignition == Boat.Ignition.RUN)
 	var engine_running: bool = ignition_prompt.visible and vessel.ignition == Boat.Ignition.RUN
 	if ignition_prompt.visible:
-		ignition_prompt.text = "Engine running" if engine_running else "Engine stopped"
+		ignition_prompt.text = "E  Stop engine" if engine_running else "Hold E  Start engine"
 	ignition_ring.visible = ignition_prompt.visible and not engine_running and ignition_hold > 0.0
 	ignition_ring.progress = clampf(ignition_hold / Boat.START_TIME, 0.0, 1.0) if ignition_ring.visible else 0.0
 	backpack.update_throttle(mower.throttle_index if mower.rider != null and play_input() else -1, mower.throttle_label())
@@ -2940,6 +2962,10 @@ func update_hud() -> void:
 	elif aboard() and not vessel.skiff and vessel.to_local(player.global_position).z > -.30:
 		instruction.text = "Aim at the fridge or a galley item and press E."
 	var action := campaign.action_hint()
+	if driving and vessel == campaign.princecraft and play_input():
+		var starter_hint := "Y  Stop engine" if vessel.ignition == Boat.Ignition.RUN else (
+			"Starting engine…" if vessel.ignition == Boat.Ignition.START else "E or Y  Start engine")
+		action = starter_hint if action.is_empty() else starter_hint + "   ·   " + action
 	if not action.is_empty() and fishing == Fishing.READY and clock >= note_until and not cabin.hands_in_use() and not dab_pen.focused \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not campaign.dive.active:
 		instruction.text = action

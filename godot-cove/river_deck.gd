@@ -2,6 +2,7 @@ extends Node3D
 
 const Kit = preload("res://scenery.gd")
 const Boat = preload("res://houseboat.gd")
+const Princecraft = preload("res://princecraft.gd")
 const Ledger = preload("res://game_ledger.gd")
 const Hardware = preload("res://mooring_hardware.gd")
 const ROPE_SEGMENTS := 8
@@ -22,6 +23,7 @@ var drum: Node3D
 var cable: MeshInstance3D
 var moor_lines: Array[Array] = []
 var line_coils: Array[MeshInstance3D] = []
+var line_hitches: Array[Node3D] = []
 var anchor_line: MeshInstance3D
 var deck_anchor: Node3D
 var moving_anchor: Node3D
@@ -63,6 +65,7 @@ func fit(boat: Boat) -> void:
 	tools = Node3D.new()
 	boat.add_child(tools)
 	line_coils.clear()
+	line_hitches.clear()
 	for segments in moor_lines:
 		for segment: MeshInstance3D in segments:
 			segment.hide()
@@ -80,13 +83,16 @@ func fit(boat: Boat) -> void:
 		coil.name = tackle.labels[slot].replace(" ", "") + "RopeCoil"
 		if boat.skiff:
 			coil.scale = Vector3(.78, .82, .92)
-			if not boat.uses_battery() and lead.z > 0.0:
+			if not boat.uses_battery() and not boat is Princecraft and lead.z > 0.0:
 				Hardware.coil_tray(tools, station, dark)
 		elif lead.z > 0.0:
 			coil.scale.z = .69
 		coil.rotation.y = atan2(-(lead.z - station.z), lead.x - station.x)
 		line_coils.append(coil)
-		Hardware.cleat(tools, lead, steel, dark)
+		if boat is Princecraft:
+			line_hitches.append(Hardware.cleat_hitch(tools, lead, bronze))
+		else:
+			Hardware.cleat(tools, lead, steel, dark)
 	var anchor_size := .60 if boat.skiff else 1.0
 	Hardware.roller(tools, tackle.roller, anchor_size, steel, dark)
 	deck_anchor = Hardware.anchor(tools, steel, dark)
@@ -126,30 +132,32 @@ func fit(boat: Boat) -> void:
 	Kit.box_at(battery, Vector3(0, .303, 0), Vector3(.405, .044, .316), steel)
 	for side in [-1.0, 1.0]:
 		cylinder(battery, Vector3(side * .128, .344, .082), .026, .047, bronze)
-	var panel_mount := boat.status_panel_mount()
-	var console := Node3D.new()
-	console.name = "BatteryBilgeDisplay"
-	tools.add_child(console)
-	console.position = panel_mount
-	if boat.uses_battery():
-		var foot := Vector3(panel_mount.x, .36, panel_mount.z)
-		var bracket := panel_mount - Vector3.UP * .105
-		Kit.box_at(tools, foot.lerp(bracket, .5), Vector3(.076, bracket.y - foot.y, .085), dark).name = "StatusPanelPedestal"
-		Kit.box_at(tools, foot + Vector3.UP * .009, Vector3(.172, .022, .162), steel).name = "StatusPanelDeckPlate"
-		for x in [-.061, .061]:
-			for z in [-.055, .055]:
-				cylinder(tools, foot + Vector3(x, .022, z), .008, .008, dark)
-	elif boat.skiff:
-		console.rotation.x = -.36
-		console.scale = Vector3.ONE * .62
-	else:
-		console.rotation = Vector3(-.47, .51, 0)
-		var display_back := console.transform * Vector3(0, -.062, -.028)
-		Kit.beam(tools, Vector3(-.26, 1.56, -2.45), display_back, .074, dark).name = "StatusPanelHelmBracket"
-	Kit.box_at(console, Vector3.ZERO, Vector3(.475, .235, .081), dark)
-	Kit.box_at(console, Vector3(0, 0, .044), Vector3(.458, .217, .018), Kit.paint(Color("#273c3a")))
-	panel = label(console, "", Vector3(0, -.001, .055), .0018, Color("#e4efd0"))
-	Kit.box_at(console, Vector3(.19, -.086, .057), Vector3(.022, .013, .008), warning)
+	panel = null
+	if not boat is Princecraft:
+		var panel_mount := boat.status_panel_mount()
+		var console := Node3D.new()
+		console.name = "BatteryBilgeDisplay"
+		tools.add_child(console)
+		console.position = panel_mount
+		if boat.uses_battery():
+			var foot := Vector3(panel_mount.x, .36, panel_mount.z)
+			var bracket := panel_mount - Vector3.UP * .105
+			Kit.box_at(tools, foot.lerp(bracket, .5), Vector3(.076, bracket.y - foot.y, .085), dark).name = "StatusPanelPedestal"
+			Kit.box_at(tools, foot + Vector3.UP * .009, Vector3(.172, .022, .162), steel).name = "StatusPanelDeckPlate"
+			for x in [-.061, .061]:
+				for z in [-.055, .055]:
+					cylinder(tools, foot + Vector3(x, .022, z), .008, .008, dark)
+		elif boat.skiff:
+			console.rotation.x = -.36
+			console.scale = Vector3.ONE * .62
+		else:
+			console.rotation = Vector3(-.47, .51, 0)
+			var display_back := console.transform * Vector3(0, -.062, -.028)
+			Kit.beam(tools, Vector3(-.26, 1.56, -2.45), display_back, .074, dark).name = "StatusPanelHelmBracket"
+		Kit.box_at(console, Vector3.ZERO, Vector3(.475, .235, .081), dark)
+		Kit.box_at(console, Vector3(0, 0, .044), Vector3(.458, .217, .018), Kit.paint(Color("#273c3a")))
+		panel = label(console, "", Vector3(0, -.001, .055), .0018, Color("#e4efd0"))
+		Kit.box_at(console, Vector3(.19, -.086, .057), Vector3(.022, .013, .008), warning)
 	freight = Node3D.new()
 	tools.add_child(freight)
 	freight.position = Vector3(-.57, .37, 1.22) if boat.skiff else Vector3(.61, .754, -2.57)
@@ -280,11 +288,13 @@ func draw_mooring(actor: Callable, delta: float) -> void:
 		var line := tackle.lines[slot]
 		var segments := moor_lines[slot]
 		line_coils[slot].visible = line.is_empty()
+		if vessel is Princecraft:
+			line_hitches[slot].visible = not line.is_empty()
 		var endpoint: Vector3 = line.get("end", Vector3.INF)
 		var lead := vessel.to_global(tackle.leads[slot])
 		var sag := .25
 		if tackle.attached(slot):
-			lead = vessel.to_global(line.get("lead", tackle.leads[slot]))
+			lead = vessel.to_global(tackle.leads[slot] if vessel is Princecraft else line.get("lead", tackle.leads[slot]))
 			var horizontal := Vector2(lead.x - endpoint.x, lead.z - endpoint.z).length()
 			sag = clampf((float(line.length) - horizontal) * 1.15, .018, .42)
 		elif line.has("holder"):
@@ -330,11 +340,12 @@ func animate(delta: float, water_time: float, ledger: Ledger, live_target: Vecto
 	pump.visible = ledger.has_upgrade("pump")
 	battery.visible = ledger.has_upgrade("battery")
 	winch.visible = ledger.has_upgrade("winch")
-	var pipe: String = "AUTO" if status.pump_on and pump.visible else "MANUAL"
-	var capacity := 1.8 if ledger.has_upgrade("battery") else .46
-	panel.text = "BAT %d%%  •  BILGE %.0f L\n%s     %s" % [
-		roundi(100.0 * status.charge / capacity), 90.0 * status.bilge, pipe,
-		"FOIL UP" if vessel.foil_lift > .6 else ("ELECTRIC" if vessel.uses_battery() else "%.0f L FUEL" % status.fuel)]
+	if is_instance_valid(panel):
+		var pipe: String = "AUTO" if status.pump_on and pump.visible else "MANUAL"
+		var capacity := 1.8 if ledger.has_upgrade("battery") else .46
+		panel.text = "BAT %d%%  •  BILGE %.0f L\n%s     %s" % [
+			roundi(100.0 * status.charge / capacity), 90.0 * status.bilge, pipe,
+			"FOIL UP" if vessel.foil_lift > .6 else ("ELECTRIC" if vessel.uses_battery() else "%.0f L FUEL" % status.fuel)]
 	if status.tow:
 		if not is_instance_valid(barge):
 			barge = make_barge()

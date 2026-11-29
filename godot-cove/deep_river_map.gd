@@ -764,6 +764,38 @@ func record_wake(source: int, stern: Vector3, behind: Vector3, speed: float, thr
 		speed, thrust, spread, peak_speed, clock)
 
 
+var princecraft_water_active := false
+var previous_princecraft_pose := Transform3D.IDENTITY
+var princecraft_ripples := Vector2.ZERO
+
+
+func update_princecraft_water(boat: Node3D, delta: float) -> void:
+	if boat == null:
+		if princecraft_water_active:
+			princecraft_water_active = false
+			princecraft_ripples = Vector2.ZERO
+			for material in [near_water, headpond_water]:
+				material.set_shader_parameter("princecraft_active", false)
+		return
+
+	var pose := boat.global_transform
+	if princecraft_water_active and delta > 0.0:
+		var vertical_speed := (pose.origin.y - previous_princecraft_pose.origin.y) / delta
+		var roll_speed := (pose.basis.y - previous_princecraft_pose.basis.y).dot(pose.basis.x) / delta
+		var pressure := Vector2(-vertical_speed - roll_speed, -vertical_speed + roll_speed)
+		var target := pressure.clamp(Vector2.ZERO, Vector2.ONE)
+		princecraft_ripples = princecraft_ripples.lerp(target, 1.0 - exp(-delta * 4.0))
+	previous_princecraft_pose = pose
+
+	for material in [near_water, headpond_water]:
+		if not princecraft_water_active:
+			material.set_shader_parameter("princecraft_active", true)
+		material.set_shader_parameter("princecraft_origin", pose.origin)
+		material.set_shader_parameter("princecraft_to_local", pose.affine_inverse())
+		material.set_shader_parameter("princecraft_ripples", princecraft_ripples)
+	princecraft_water_active = true
+
+
 func set_prop_wash(at: Vector3, heading: Vector3, strength: float) -> void:
 	near_water.set_shader_parameter("active_prop", Vector3(at.x, at.z, strength))
 	near_water.set_shader_parameter("prop_heading", Vector2(heading.x, heading.z))

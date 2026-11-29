@@ -30,9 +30,9 @@ func run_checks() -> void:
 		check(model.find_child(pivot_name, true, false) != null, "Model animation pivot %s exists" % pivot_name)
 	var waterline: Node3D = model.find_child("RH_Waterline", true, false)
 	check(absf(waterline.global_position.y) < .02, "Waterline marker meets the boat's mean water level")
-	var floor_gap_fill: Node3D = model.find_child("RH_Cockpit_Floor_Gap_Fill_Reference", true, false)
-	check(floor_gap_fill != null and floor_gap_fill.position.distance_to(Vector3(0.0, .337, .75)) < .01,
-		"Cockpit floor underlay fills the imported deck seams above the waterline")
+	check(boat.mooring.leads.size() == 3 and absf(boat.mooring.leads[0].x) < .01
+		and boat.mooring.leads[1].x < -.9 and boat.mooring.leads[2].x > .9,
+		"Dock lines originate at the bow cleat and both stern cleats")
 	var driver_camera: Node3D = model.find_child("RH_Driver_Camera", true, false)
 	check(absf(boat.helm_anchor().y + boat.helm_eye_height() - driver_camera.global_position.y) < .02,
 		"Driver camera matches its imported reference marker")
@@ -72,7 +72,10 @@ func run_checks() -> void:
 	print("PRINCECRAFT_STATE gear=", boat.motor.gear, " rpm=", boat.motor.rpm,
 		" propeller_angle=", boat.get("propeller_angle"), " batches=", static_batches, "/", visible_meshes)
 	check(absf(outboard.rotation.y) > .1, "Outboard follows actual steering state")
-	var wheel_delta: Transform3D = rest["RH_Steering_Wheel_Pivot"].affine_inverse() * steering_wheel.transform
+	var wheel_rest: Transform3D = rest["RH_Steering_Wheel_Pivot"]
+	var wheel_delta: Transform3D = wheel_rest.affine_inverse() * steering_wheel.transform
+	check(steering_wheel.transform.basis.z.is_equal_approx(wheel_rest.basis.z)
+		and absf(wheel_rest.basis.z.z) > .85, "Wheel turns around the physical axle")
 	check(absf(wheel_delta.basis.get_euler().z) > .2,
 		"Steering wheel follows the helm angle")
 	check(boat.get("propeller_angle") > .1, "Propeller spins in forward gear")

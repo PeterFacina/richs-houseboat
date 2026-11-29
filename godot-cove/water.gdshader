@@ -47,6 +47,41 @@ uniform vec4 wake_shapes[12];
 uniform vec3 active_prop = vec3(0.0);
 uniform vec2 prop_heading = vec2(0.0, 1.0);
 uniform vec4 bow_light = vec4(0.0);
+uniform bool princecraft_active = false;
+uniform vec3 princecraft_origin = vec3(0.0);
+uniform mat4 princecraft_to_local;
+uniform vec2 princecraft_ripples = vec2(0.0);
+
+// Sections of the imported inner hull: longitudinal position, chine half-width,
+// chine height and gunwale half-width, in vessel-local metres.
+const vec4 princecraft_sections[11] = {
+	vec4(-2.465, .001, .485, .005),
+	vec4(-2.25, .121, .301, .220),
+	vec4(-1.95, .291, .171, .450),
+	vec4(-1.60, .471, .073, .660),
+	vec4(-1.15, .641, -.007, .850),
+	vec4(-.65, .771, -.054, .980),
+	vec4(0.0, .841, -.072, 1.040),
+	vec4(.75, .856, -.079, 1.055),
+	vec4(1.50, .866, -.078, 1.055),
+	vec4(2.10, .866, -.088, 1.020),
+	vec4(2.465, .866, -.088, .980)
+};
+
+float princecraft_edge(vec3 point) {
+	vec4 section = princecraft_sections[0];
+	for (int i = 1; i < 11; i++) {
+		vec4 next = princecraft_sections[i];
+		if (point.z <= next.x || i == 10) {
+			section = mix(section, next, clamp((point.z - section.x) / (next.x - section.x), 0.0, 1.0));
+			break;
+		}
+		section = next;
+	}
+	float rim_height = .425 + max(0.0, -section.x) * .043;
+	float width = mix(section.y, section.w, clamp((point.y - section.z) / (rim_height - section.z), 0.0, 1.0));
+	return max(abs(point.x) - width, max(-2.453 - point.z, point.z - 2.453));
+}
 uniform vec3 bow_direction = vec3(0.0, -0.2, -1.0);
 varying vec3 world;
 varying vec2 slope;
@@ -194,6 +229,26 @@ vec3 local_reflection(vec2 start, vec3 ray, vec3 sky_color, float nearby) {
 }
 
 void fragment() {
+	float contact_wave = 0.0;
+	vec2 contact_slope = vec2(0.0);
+	if (princecraft_active && !distant && distance(world, princecraft_origin) < 4.5) {
+		vec3 local = (princecraft_to_local * vec4(world, 1.0)).xyz;
+		float edge = princecraft_edge(local);
+		if (edge < 0.0 && local.y > -.32 && local.y < .65) {
+			discard;
+		}
+		if (edge >= 0.0 && edge < 1.35 && abs(local.y) < .6) {
+			float pressure = mix(princecraft_ripples.x, princecraft_ripples.y, smoothstep(-.25, .25, local.x));
+			float falloff = 1.0 - smoothstep(.05, 1.35, edge);
+			float phase = edge * 17.0 - clock * 7.0 + local.z * .6;
+			float crest = sin(phase);
+			float strength = pressure * falloff * falloff;
+			contact_wave = max(0.0, crest) * strength;
+			vec2 outward = normalize(vec2(local.x, local.z * .27) + vec2(.0001, 0.0));
+			vec3 world_direction = transpose(mat3(princecraft_to_local)) * vec3(outward.x, 0.0, outward.y);
+			contact_slope = world_direction.xz * cos(phase) * strength * .16;
+		}
+	}
 	float riverside = riverside_profile && mapped && !headpond
 		? 1.0 - smoothstep(175.0, 280.0, distance(world.xz, riverside_center)) : 0.0;
 	float west = length((world.xz - vec2(-34.0, 5.0)) / vec2(28.0, 62.0));
@@ -235,6 +290,7 @@ void fragment() {
 	if (mapped && distant && !headpond) {
 		normal_slope = river_wave(flow).yz * wave_exposure(flow, bank_clearance);
 	}
+	normal_slope += contact_slope;
 	float stern_foam = 0.0;
 	if (max(wake_foam.x, wake_foam.y) > .003) {
 		float bubbles = water_noise(flow * 7.8 - vec2(.49, .31) * clock);
@@ -394,6 +450,7 @@ void fragment() {
 			ALBEDO = mix(ALBEDO, vec3(0.90, 0.96, 0.935), min(0.94, whitewash));
 		}
 	}
+	ALBEDO += vec3(.15, .20, .19) * contact_wave;
 	ALBEDO *= mix(vec3(.16, .20, .31), vec3(1.0), smoothstep(0.0, .62, sun_strength));
 	if (sun_strength > 0.0) {
 		float sun_glint = pow(max(dot(reflect(-sun_direction, n), view), 0.0), mix(92.0, 42.0, wave_wind));
