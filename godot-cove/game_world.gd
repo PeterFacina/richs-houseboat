@@ -1133,8 +1133,9 @@ func tennis_reset_player(at: Vector3, toward: Vector3) -> void:
 func _process(delta: float) -> void:
 	if not is_instance_valid(campaign) or not is_instance_valid(rig.fists):
 		return
-	var fists_raised := fists_available()
-	var empty_handed := backpack.equipped == Backpack.NONE and not menu_blocks_play() and hands_available()
+	var warehouse_hands := properties.has_tool_pose()
+	var fists_raised := fists_available() and not warehouse_hands
+	var empty_handed := backpack.equipped == Backpack.NONE and not warehouse_hands and not menu_blocks_play() and hands_available()
 	var visual_clock := clock + Engine.get_physics_interpolation_fraction() / float(Engine.physics_ticks_per_second)
 	var pace := ground_motion.length() if grounded_motion else 0.0
 	rig.update_hands(delta, visual_clock, empty_handed or fists_raised, fists_raised,

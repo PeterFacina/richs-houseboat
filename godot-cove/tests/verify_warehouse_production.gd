@@ -35,6 +35,7 @@ func aim_at_planter(game: Node3D, feet: Vector3, target: Vector3) -> void:
 
 
 func use_planter(game: Node3D) -> void:
+	await create_timer(1.0).timeout
 	game.properties.update_tool_view(1.0)
 	check(game.campaign.local_interact() and not game.properties.panel.visible, "Interacts without opening Build Mode")
 
@@ -64,7 +65,7 @@ func exercise() -> void:
 	game.player.global_position = site.to_global(Vector3(14.8, .15, 8.3))
 	check(game.campaign.local_interact(), "Owned Build Mode opens")
 	build.set_aiming(false)
-	for supply in ["seed", "soil", "can", "feed", "feed", "feed"]:
+	for supply in ["seed", "soil", "can", "feed", "feed", "feed", "feed"]:
 		buy(build, supply)
 	build.request("place", ["pot", 2, 2, false])
 	build.request("place", ["light", 2, 1, false])
@@ -77,8 +78,24 @@ func exercise() -> void:
 	await process_frame
 	await physics_frame
 	await physics_frame
-	check(build.hint().contains("Plant seed"), "Empty planter shows a direct plant prompt")
-	use_planter(game)
+	check(build.hint().contains("Equip fertilizer"), "Empty planter explains preparation")
+	check(not build.state_for(site).items["2,2"].get("prepared", false), "New pot starts empty")
+	await capture("empty")
+	game.equip_gear(game.Backpack.SEEDS)
+	check(not build.hint().contains("Plant seed"), "Equipped seeds cannot bypass preparation")
+	game.equip_gear(game.Backpack.FERTILIZER)
+	check(build.hint().contains("Prepare"), "Fertilizer targets the empty pot")
+	await use_planter(game)
+	check(build.state_for(site).items["2,2"].prepared and market.market().inventory.feed == 3,
+		"Preparation fills the pot and consumes one fertilizer")
+	await capture("prepare")
+	var prepared_save := Ledger.new()
+	check(prepared_save.load_file() and prepared_save.state.properties[site.property_id].items["2,2"].prepared,
+		"Prepared soil persists independently of planted state")
+	game.equip_gear(game.Backpack.SEEDS)
+	check(build.hint().contains("Plant seed"), "Equipped seed packet exposes planting")
+	await use_planter(game)
+	await capture("planting")
 	var planted: Dictionary = build.state_for(site).items["2,2"].get("plant", {})
 	if planted.is_empty():
 		push_error("Seed did not plant through direct interaction")
@@ -107,7 +124,7 @@ func exercise() -> void:
 	aim_at_planter(game, feet, planter)
 	var ready: Dictionary = build.focused_plant(site)
 	check(ready.get("action") == "water", "Watering can activates the contextual action")
-	use_planter(game)
+	await use_planter(game)
 	build.update_tool_view(.30)
 	check(build.tool_view.visible and build.tool_models.can.visible and absf(build.tool_view.rotation.z) > .3,
 		"Accepted watering displays the animated held can")
@@ -119,7 +136,7 @@ func exercise() -> void:
 	check(build.action_age == action_age, "Watering again at full condition has no effect")
 	await capture("watering")
 	game.equip_gear(game.Backpack.FERTILIZER)
-	use_planter(game)
+	await use_planter(game)
 	check(build.state_for(site).items["2,2"].plant.feed == 100.0 and market.market().inventory.feed == 2,
 		"Fertilizing updates nutrients and consumes one bag")
 	build.update_tool_view(.25)
@@ -136,9 +153,9 @@ func exercise() -> void:
 		ledger.state.work_minutes += Production.DAY
 		if day < 3:
 			game.equip_gear(game.Backpack.WATERING_CAN)
-			use_planter(game)
+			await use_planter(game)
 			game.equip_gear(game.Backpack.FERTILIZER)
-			use_planter(game)
+			await use_planter(game)
 		await process_frame
 		await process_frame
 		var plant: Dictionary = build.state_for(site).items["2,2"].plant
@@ -148,19 +165,19 @@ func exercise() -> void:
 	game.equip_gear(game.Backpack.NONE)
 	check(build.hint().contains("Harvest"), "Mature planter shows a harvest prompt")
 	await capture("plant")
-	use_planter(game)
+	await use_planter(game)
 	var inventory: Dictionary = market.market().inventory
 	check(not build.state_for(site).items["2,2"].has("plant") and inventory.get("raw_2", 0) == 3,
 		"Direct harvest converts one mature plant into graded stock")
-	aim_at_planter(game, feet, planter + Vector3.UP * 4.0)
-	check(game.campaign.local_interact() and build.panel.visible, "Looking away opens Build Mode")
-	build.set_aiming(false)
-	build.select_tile(Vector2i(4, 1))
-	build.pack.select(2)
+	await capture("harvest")
+	var station := site.to_global(site.tile_center(Rect2i(4, 1, 2, 1)) + Vector3.UP * .86)
+	aim_at_planter(game, station + Vector3(0, -.71, 1.75), station)
+	check(build.hint().contains("Package"), "Packaging can be targeted outside Build Mode")
 	for i in 3:
-		build.pack_button.pressed.emit()
+		await use_planter(game)
+		if i == 0:
+			await capture("packaging")
 	check(inventory.get("raw_2", -1) == 0 and inventory.get("pack_2", 0) == 3, "Station converts available stock to same-grade packages")
-	build.close()
 	game.pitch = -.07
 	game.update_view()
 	game.town_residents.residents[0].feet = game.player.global_position + Vector3.FORWARD
@@ -321,12 +338,16 @@ func exercise_network(game: Node3D, site: Node3D, watering_pose: Dictionary) -> 
 		"The host avatar renders the visitor's watering can")
 	for supply in ["seed", "soil", "feed"]:
 		guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "supply", supply])
+	guest.order.rpc_id(1, game.properties.ACTION, ["", "equip_tool", "seed"])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_plant", "2,2"])
 	check(await until(func() -> bool:
 		return snapshots.back().properties[site.property_id].items["2,2"].has("plant") and effects.has("plant")),
 		"Guest planting replicates the checkpoint and the interaction effect")
+	await create_timer(1.0).timeout
 	guest.order.rpc_id(1, game.properties.ACTION, ["", "equip_tool", "can"])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_water", "2,2"])
+	check(await until(func() -> bool: return effects.has("water")), "Guest watering is accepted")
+	await create_timer(1.0).timeout
 	guest.order.rpc_id(1, game.properties.ACTION, ["", "equip_tool", "feed"])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_feed", "2,2"])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_feed", "2,2"])

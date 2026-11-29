@@ -324,7 +324,7 @@ func pose(position: Vector3, turn: float, onboard: bool, animation: Dictionary) 
 		if pose is String and pose in ["relaxed", "fist", "shaft", "carry", "hold", "pinch", "bottle", "can"]:
 			visual[key] = pose
 	var warehouse_tool: Variant = animation.get("warehouse_tool")
-	if warehouse_tool is String and warehouse_tool in ["can", "feed"]:
+	if warehouse_tool is String and warehouse_tool in ["can", "feed", "packet", "seed"]:
 		visual.warehouse_tool = warehouse_tool
 	var tool: Variant = animation.get("tool")
 	for key in ["sprint", "crouch", "eye_drop", "crouch_tuck"]:

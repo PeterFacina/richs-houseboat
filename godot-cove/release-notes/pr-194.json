@@ -2,7 +2,7 @@
   "pr": 194,
   "player_facing": true,
   "bullets": [
-    "Equip a watering can or fertilizer from the backpack and use it on warehouse plants. Aim at planters to plant, check their condition, or harvest.",
+    "Prepare empty planters with fertilizer, plant with equipped seeds, and tend or harvest plants directly. Warehouse gear, foliage, and hand animations have new visuals. Use the packaging station directly to seal harvested stock.",
     "Build Mode asks you to confirm before permanently removing warehouse equipment."
   ]
 }

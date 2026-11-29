@@ -12,7 +12,8 @@ const REPAIR := 1
 const PEN := 2
 const WATERING_CAN := 3
 const FERTILIZER := 4
-const WAREHOUSE_GEAR := {WATERING_CAN: "can", FERTILIZER: "feed"}
+const SEEDS := 5
+const WAREHOUSE_GEAR := {WATERING_CAN: "can", FERTILIZER: "feed", SEEDS: "seed"}
 const Restoration = preload("res://houseboat_restoration.gd")
 const HOTBAR_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7]
 const SLOT_WIDTH := 57
@@ -372,6 +373,7 @@ func build_inventory() -> void:
 	add_gear(gear_row, FISTS)
 	add_gear(gear_row, WATERING_CAN)
 	add_gear(gear_row, FERTILIZER)
+	add_gear(gear_row, SEEDS)
 	for gear: int in WAREHOUSE_GEAR:
 		gear_buttons[gear].hide()
 	add_gear(gear_row, REPAIR)
@@ -616,7 +618,8 @@ func refresh() -> void:
 		ROD: gear_detail.text = rod_description + "  ·  Click or tap R to cast or reel"
 		REPAIR: gear_detail.text = "Aim at the damaged part and hold E"
 		WATERING_CAN: gear_detail.text = "Aim at a planter and press Interact to water"
-		FERTILIZER: gear_detail.text = "Aim at a planter and press Interact to apply one bag"
+		FERTILIZER: gear_detail.text = "Prepare empty planters or feed growing plants"
+		SEEDS: gear_detail.text = "Aim at a prepared planter and press Interact"
 		PEN: gear_detail.text = "Left click to use  ·  Q to drop while equipped"
 		_: gear_detail.text = "Left click  ·  Punch"
 
@@ -628,6 +631,7 @@ func gear_name(gear: int) -> String:
 		PEN: return "Dab pen"
 		WATERING_CAN: return "Watering can"
 		FERTILIZER: return "Fertilizer"
+		SEEDS: return "Seeds"
 		REPAIR: return Restoration.TOOLS.get(loaned_tool, "Repair tool")
 	return "Rod"
 
@@ -678,6 +682,9 @@ class HotbarIcon extends Control:
 				draw_rect(Rect2(4, 9, 12, 9), ink)
 				draw_arc(Vector2(8, 9), 4, PI, TAU, 8, ink, 1.5, true)
 				draw_line(Vector2(15, 13), Vector2(22, 7), ink, 2.5, true)
+			"seeds":
+				draw_rect(Rect2(6, 3, 13, 15), ink, false, 1.6)
+				draw_circle(Vector2(12, 11), 2.6, ink)
 			"fertilizer":
 				draw_rect(Rect2(6, 3, 13, 15), ink, false, 1.6)
 				draw_line(Vector2(6, 6), Vector2(19, 6), ink, 1.2, true)
