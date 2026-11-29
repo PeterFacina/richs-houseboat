@@ -19,6 +19,8 @@ Verify current source; this is not a physics specification.
 
 The near mesh follows the player on a fixed world grid. Its displacement fades between 89 and 112 metres into the distant plane. The distant shader keeps the same swell normals and water colours. The terrain masks, riverbed and chart still define where the river appears and where the bottom can be seen. The Compatibility renderer uses the existing sky and baked shoreline reflections, plus the existing boat light cue. Dynamic reflections of individual scene objects would need a separate rendering pass.
 
+The active Princecraft sends its full hull pose to the water shader. The shader clips water inside the hull, including during pitch and roll, and shades short outward ripples using the downward motion of each side. The same effect is available on the main river and the headpond.
+
 [River wakes](../../godot-cove/river_wakes.gd) retain up to 12 packets for up to 4.5 seconds. Speed, acceleration, hull spread and prop thrust set strength and shape. Each packet drifts with the water and spreads outward as it fades. Authoritative hull motion samples wakes from other sources, with an explicit height cap. The existing campaign operates one player-controlled hull at a time. Other visible vessels at the marina can already use the shared surface sampler.
 
 The host sends recent wake emissions in the ship stream and seeds a late join with the full live trail. The existing ship clock and host weather determine wave phase and amplitude. Wake packets expire in memory and add no save fields. Bow spray, fishing and swimming ripples, and water audio render or play locally.

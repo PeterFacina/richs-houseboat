@@ -1209,6 +1209,10 @@ func perform(peer: int, action: String, value: Variant) -> void:
 		if captain == peer:
 			var vessel: Boat = game.vessel
 			match value:
+				"crank":
+					if vessel == princecraft and vessel.ignition == Boat.Ignition.OFF:
+						vessel.set_ignition(Boat.Ignition.START)
+						vessel.crank_confirmed = true
 				"start":
 					if vessel.ignition == Boat.Ignition.OFF:
 						vessel.set_ignition(Boat.Ignition.START)
@@ -1461,16 +1465,17 @@ func use_helm(peer: int, person: Dictionary) -> void:
 		return
 	if Vector3(person.at).distance_to(boat.to_global(boat.helm_anchor())) > 1.33:
 		return
-	if boat.mooring.tied():
+	if boat.mooring.tied() and boat != princecraft:
 		tell(peer, "Untie the dock lines before leaving.")
 		return
 	if boat.mooring.held_by(peer) >= 0:
 		tell(peer, "Put down the dock line before taking the wheel.")
 		return
-	dock = -1
-	boat.departed = true
-	if story.managed():
-		ledger.state.last_dock = -1
+	if not boat.mooring.tied():
+		dock = -1
+		boat.departed = true
+		if story.managed():
+			ledger.state.last_dock = -1
 	captain = peer
 	crew.set_meta("captain", captain)
 	if peer == crew.my_id():
@@ -2371,6 +2376,11 @@ func action_hint() -> String:
 	var held := boat.mooring.held_by(crew.my_id())
 	if held >= 0:
 		return "Aim at a nearby cleat to tie the %s line" % boat.mooring.labels[held].to_lower()
+	if boat == princecraft:
+		if game.driving and boat.mooring.tied():
+			return "Stand up and untie the dock lines before driving"
+		if not game.driving and game.helm_focused():
+			return "E  Sit at the helm"
 	if not game.aboard():
 		if game.river.lamure.at_swim_ladder(game.player.global_position, game.eye):
 			return "E  Climb onto the swim float"

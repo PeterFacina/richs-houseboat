@@ -66,6 +66,21 @@ static func cleat(parent: Node3D, at: Vector3, steel: Material, dark: Material) 
 	Tools.tube(parent, at + Vector3(0, -.018, -.117), at + Vector3(0, -.018, .117), .017, .017, steel)
 
 
+static func cleat_hitch(parent: Node3D, at: Vector3, material: Material) -> Node3D:
+	var hitch := Node3D.new()
+	hitch.position = at
+	parent.add_child(hitch)
+	var previous := Vector3.ZERO
+	for segment in range(25):
+		var angle := TAU * segment / 24.0
+		var point := Vector3(.028 * sin(angle * 2.0), .006 + .007 * cos(angle), .058 * sin(angle))
+		if segment > 0:
+			Tools.tube(hitch, previous, point, .008, .008, material)
+		previous = point
+	hitch.hide()
+	return hitch
+
+
 static func roller(parent: Node3D, at: Vector3, size: float, steel: Material, dark: Material) -> void:
 	var bracket := Node3D.new()
 	bracket.name = "AnchorRoller"

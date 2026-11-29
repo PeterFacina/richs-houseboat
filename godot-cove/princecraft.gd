@@ -10,8 +10,6 @@ const STEERING_WHEEL_PIVOT := "RH_Steering_Wheel_Pivot"
 const THROTTLE_PIVOT := "RH_Throttle_Lever_Pivot"
 const SPEEDOMETER_PIVOT := "RH_Speedometer_Needle_Pivot"
 const TACHOMETER_PIVOT := "RH_Tachometer_Needle_Pivot"
-const FLOOR_FILL_CENTER := Vector3(0.0, .337, .75)
-const FLOOR_FILL_SIZE := Vector2(1.72, 2.90)
 var black := SceneKit.paint(Color("#181c1b"), .34, .25)
 var trim := SceneKit.paint(Color("#172320"), .64)
 var aluminum := SceneKit.paint(Color("#c5ccca"), .35, .57)
@@ -61,9 +59,11 @@ func model_marker(node_name: String) -> Node3D:
 
 
 func fit_mooring() -> void:
-	mooring.fit([Vector3(0, .320, -1.88), Vector3(-.843, .302, 2.18), Vector3(.843, .302, 2.18)],
-		[Vector3(0, .387, -2.38), Vector3(-1.013, .330, 2.14), Vector3(1.013, .330, 2.14)],
-		["Bow", "Stern port", "Stern starboard"], Vector3(.841, .376, -1.43))
+	var leads: Array[Vector3] = []
+	for station: String in ["Bow", "Stern_Port", "Stern_Starboard"]:
+		leads.append(to_local(model_marker("RH_Mooring_Lead_" + station).global_position))
+	mooring.fit([Vector3(0, .38, -1.85), Vector3(-.74, .28, 2.17), Vector3(.74, .28, 2.17)],
+		leads, ["Bow", "Stern port", "Stern starboard"], Vector3(.841, .376, -1.43))
 
 
 func helm_anchor() -> Vector3:
@@ -72,10 +72,6 @@ func helm_anchor() -> Vector3:
 
 func helm_eye_height() -> float:
 	return 1.12
-
-
-func status_panel_mount() -> Vector3:
-	return Vector3(-.51, .79, -.61)
 
 
 func board_anchor() -> Vector3:
@@ -124,7 +120,7 @@ func waterline(at: Vector3, yaw: float) -> PackedVector2Array:
 func supports_deck(world: Vector3) -> bool:
 	var local := to_local(world)
 	return (absf(local.x) < 1.03 and local.y > .015 and local.y < 1.95
-		and local.z > -2.13 and local.z < 2.13)
+		and local.z > -2.20 and local.z < 2.43)
 
 
 func geometry() -> void:
@@ -139,37 +135,12 @@ func geometry() -> void:
 		if pivot != null:
 			model_pivots[pivot_name] = pivot
 			model_pivot_rest[pivot_name] = pivot.transform
-	# Preserve the existing simple collision deck while leaving the supplied
-	# detailed hull, cockpit, windscreen and canopy as the only visible geometry.
-	SceneKit.collider(self, Vector3(0, FLOOR - .05, .61), Vector3(1.90, .10, 3.17))
-	SceneKit.collider(self, Vector3(0, .18, -1.49), Vector3(1.28, .14, 1.17))
-	add_floor_gap_fill()
+	# Match the authored cockpit, bow step and rear casting deck.
+	SceneKit.collider(self, Vector3(0, FLOOR - .05, .60), Vector3(1.82, .10, 2.50))
+	SceneKit.collider(self, Vector3(0, .225, -1.37), Vector3(1.28, .14, 1.44))
+	SceneKit.collider(self, Vector3(0, .21, 2.14), Vector3(1.84, .14, .58))
 	prepare_model_materials()
 	batch_static_model_geometry()
-
-
-func add_floor_gap_fill() -> void:
-	# The imported cockpit pan leaves open seams between the bow pan, footwell
-	# and raised stern deck. A thin matching floor underlay closes those water-visible gaps.
-	var source := model_marker("RH_Cockpit_Floor") as MeshInstance3D
-	if source == null or source.mesh == null:
-		return
-	var material := source.get_active_material(0)
-	if material == null:
-		return
-	var fill := MeshInstance3D.new()
-	fill.name = "RH_Cockpit_Floor_Gap_Fill"
-	var plane := PlaneMesh.new()
-	plane.size = FLOOR_FILL_SIZE
-	fill.mesh = plane
-	fill.position = FLOOR_FILL_CENTER
-	fill.set_surface_override_material(0, material)
-	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	princecraft_model.add_child(fill)
-	var reference := Node3D.new()
-	reference.name = "RH_Cockpit_Floor_Gap_Fill_Reference"
-	reference.position = FLOOR_FILL_CENTER
-	princecraft_model.add_child(reference)
 
 
 func batch_static_model_geometry() -> void:
