@@ -6,7 +6,7 @@ const NOTES_DIR := "res://release-notes"
 
 static func latest_release() -> Dictionary:
 	var history := release_history()
-	return history.back() if not history.is_empty() else {}
+	return history.front() if not history.is_empty() else {}
 
 
 static func release_history() -> Array[Dictionary]:
@@ -20,7 +20,7 @@ static func release_history() -> Array[Dictionary]:
 		var parsed: Variant = JSON.parse_string(file.get_as_text())
 		if parsed is Dictionary and parsed.get("player_facing", false) and int(parsed.get("pr", 0)) > 0:
 			releases.append(parsed)
-	releases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("pr", 0)) < int(b.get("pr", 0)))
+	releases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("pr", 0)) > int(b.get("pr", 0)))
 	return releases
 
 
@@ -31,8 +31,8 @@ static func version_text(release: Dictionary = {}) -> String:
 
 
 static func show_popup(parent: Node) -> void:
-	var release := latest_release()
-	if release.is_empty():
+	var releases := release_history()
+	if releases.is_empty():
 		return
 	var overlay := Control.new()
 	overlay.name = "GameReleasePopup"
@@ -53,7 +53,7 @@ static func show_popup(parent: Node) -> void:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 15)
 	frame.add_child(content)
-	content.add_child(MenuTheme.text("RICH’S HOUSEBOAT  ·  %s" % version_text(release), 15, MenuTheme.ORANGE, true))
+	content.add_child(MenuTheme.text("RICH’S HOUSEBOAT  ·  %s" % version_text(releases.front()), 15, MenuTheme.ORANGE, true))
 	content.add_child(MenuTheme.text("What’s Been Added?", 34, MenuTheme.NAVY, true))
 	content.add_child(HSeparator.new())
 	var history := ScrollContainer.new()
@@ -61,9 +61,10 @@ static func show_popup(parent: Node) -> void:
 	history.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	content.add_child(history)
 	var entries := VBoxContainer.new()
+	entries.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	entries.add_theme_constant_override("separation", 10)
 	history.add_child(entries)
-	for entry in release_history():
+	for entry in releases:
 		entries.add_child(MenuTheme.text(version_text(entry), 16, MenuTheme.ORANGE, true))
 		for item in entry.get("bullets", []):
 			var line := Label.new()
