@@ -1012,7 +1012,7 @@ func _physics_process(delta: float) -> void:
 		if vessel.speed < -.13 or (absf(vessel.speed) <= .13 and vessel.throttle < 0.0):
 			behind = -behind
 		if not campaign.crew.is_guest():
-			river.record_wake(vessel.get_instance_id(), vessel.motor.prop.global_position, behind,
+			river.record_wake(vessel.get_instance_id(), vessel.wake_reference_global_position(), behind,
 				absf(vessel.speed), vessel.motor.thrust, vessel.wake_spread, vessel.wake_peak_speed, clock)
 		river.set_prop_wash(vessel.motor.prop.global_position, vessel.motor.wash_direction(), vessel.motor.thrust)
 	else:

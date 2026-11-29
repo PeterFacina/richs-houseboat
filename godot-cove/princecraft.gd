@@ -1,24 +1,25 @@
 extends "res://houseboat.gd"
 
+const PRINCECRAFT_MODEL = preload("res://boats/princecraft_holiday_dlx_ws_2016.glb")
 const WHEEL_RADIUS := .145
-const FLOOR := .32
-const RIBS := [
-	Vector3(-2.60, .035, .615), Vector3(-2.37, .31, .598), Vector3(-1.97, .59, .572),
-	Vector3(-1.49, .81, .549), Vector3(-.91, .959, .528), Vector3(-.28, 1.032, .513),
-	Vector3(.68, 1.042, .499), Vector3(1.64, 1.019, .493), Vector3(2.33, .943, .500),
-]
-
+const FLOOR := .07
+const MODEL_WATERLINE_OFFSET := -.25
+const OUTBOARD_PIVOT := "RH_Outboard_Steering_Pivot"
+const PROPELLER_PIVOT := "RH_Propeller_Pivot"
+const STEERING_WHEEL_PIVOT := "RH_Steering_Wheel_Pivot"
+const THROTTLE_PIVOT := "RH_Throttle_Lever_Pivot"
+const SPEEDOMETER_PIVOT := "RH_Speedometer_Needle_Pivot"
+const TACHOMETER_PIVOT := "RH_Tachometer_Needle_Pivot"
+const FLOOR_FILL_CENTER := Vector3(0.0, .337, .75)
+const FLOOR_FILL_SIZE := Vector2(1.72, 2.90)
 var black := SceneKit.paint(Color("#181c1b"), .34, .25)
 var trim := SceneKit.paint(Color("#172320"), .64)
 var aluminum := SceneKit.paint(Color("#c5ccca"), .35, .57)
 var gold := SceneKit.paint(Color("#bb9451"), .41, .34)
-var cushion := SceneKit.paint(Color("#cfc0a3"), .76)
-var seat_shell := SceneKit.paint(Color("#938676"), .70)
-var deck_cover := SceneKit.paint(Color("#a99778"), .96)
-var canopy := SceneKit.paint(Color("#b9a386"), .91)
-var binding := SceneKit.paint(Color("#8b785e"), .88)
-var liner := SceneKit.paint(Color("#b0a38f"), .86)
-var dash_screen := SceneKit.paint(Color("#152622"), .58)
+var princecraft_model: Node3D
+var model_pivots: Dictionary = {}
+var model_pivot_rest: Dictionary = {}
+var propeller_angle := 0.0
 
 
 func _init() -> void:
@@ -39,20 +40,38 @@ func _init() -> void:
 func _ready() -> void:
 	super._ready()
 	name = "PrincecraftHolidayDLX"
+	if is_instance_valid(motor):
+		# Keep the shared outboard's RPM, gear, audio, cooling and thrust state,
+		# while using the supplied model for its visible housing and propeller.
+		motor.leg.visible = false
+		for child: Node in motor.get_children():
+			if child is MeshInstance3D:
+				child.visible = false
+		var audio_marker := model_marker("RH_Engine_Audio_Position")
+		if audio_marker != null:
+			motor.sound.position = motor.to_local(audio_marker.global_position)
+			motor.load_sound.position = motor.sound.position
+			startup_audio.position = motor.sound.position
+			shutdown_audio.position = motor.sound.position
+		animate_model_pivots(0.0)
+
+
+func model_marker(node_name: String) -> Node3D:
+	return princecraft_model.find_child(node_name, true, false) as Node3D if princecraft_model != null else null
 
 
 func fit_mooring() -> void:
-	mooring.fit([Vector3(0, .570, -1.88), Vector3(-.843, .552, 2.18), Vector3(.843, .552, 2.18)],
-		[Vector3(0, .637, -2.38), Vector3(-1.013, .580, 2.14), Vector3(1.013, .580, 2.14)],
-		["Bow", "Stern port", "Stern starboard"], Vector3(.841, .626, -1.43))
+	mooring.fit([Vector3(0, .320, -1.88), Vector3(-.843, .302, 2.18), Vector3(.843, .302, 2.18)],
+		[Vector3(0, .387, -2.38), Vector3(-1.013, .330, 2.14), Vector3(1.013, .330, 2.14)],
+		["Bow", "Stern port", "Stern starboard"], Vector3(.841, .376, -1.43))
 
 
 func helm_anchor() -> Vector3:
-	return Vector3(.49, FLOOR + .04, .27)
+	return Vector3(.55, FLOOR + .04, .65)
 
 
 func helm_eye_height() -> float:
-	return 1.14
+	return 1.12
 
 
 func status_panel_mount() -> Vector3:
@@ -64,7 +83,7 @@ func board_anchor() -> Vector3:
 
 
 func passenger_anchor() -> Vector3:
-	return Vector3(-.51, FLOOR, .30)
+	return Vector3(-.55, FLOOR, .65)
 
 
 func fuel_tank_mount() -> Vector3:
@@ -104,175 +123,165 @@ func waterline(at: Vector3, yaw: float) -> PackedVector2Array:
 
 func supports_deck(world: Vector3) -> bool:
 	var local := to_local(world)
-	return (absf(local.x) < 1.03 and local.y > .19 and local.y < 2.20
+	return (absf(local.x) < 1.03 and local.y > .015 and local.y < 1.95
 		and local.z > -2.13 and local.z < 2.13)
 
 
 func geometry() -> void:
-	build_hull()
-	build_cockpit()
-	build_windshield()
-	build_canopy()
-
-
-func build_hull() -> void:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rail := SurfaceTool.new()
-	rail.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for side: float in [-1.0, 1.0]:
-		for i in RIBS.size() - 1:
-			var a: Vector3 = RIBS[i]
-			var b: Vector3 = RIBS[i + 1]
-			var lower_a := hull_at(a, side, 0.0)
-			var lower_b := hull_at(b, side, 0.0)
-			var upper_a := hull_at(a, side, 1.0)
-			var upper_b := hull_at(b, side, 1.0)
-			var chine_a := hull_at(a, side, .30)
-			var chine_b := hull_at(b, side, .30)
-			panel(surface, lower_a, lower_b, chine_a, chine_b, side < 0)
-			panel(surface, chine_a, chine_b, upper_a, upper_b, side < 0)
-			var edge := Vector3(side * .009, -.051, 0)
-			panel(rail, upper_a + edge, upper_b + edge, upper_a + Vector3.UP * .014,
-				upper_b + Vector3.UP * .014, side < 0)
-		band_detail(side)
-		var print_yaw := PI * .5 * side
-		hull_label("PRINCECRAFT", Vector3(side * 1.019, .297, .71), print_yaw, .0032, Color("#f3ead5"))
-		hull_label("DLX  HOLIDAY", Vector3(side * 1.009, .172, 1.49), print_yaw, .0025, Color("#cda65e"))
-	var aft: Vector3 = RIBS[-1]
-	panel(surface, hull_at(aft, -1, 0), hull_at(aft, 1, 0), hull_at(aft, -1, .30), hull_at(aft, 1, .30), false)
-	panel(surface, hull_at(aft, -1, .30), hull_at(aft, 1, .30), hull_at(aft, -1, 1), hull_at(aft, 1, 1), false)
-	commit(surface, black).name = "LowBlackHull"
-	commit(rail, trim).name = "Gunwales"
-	var foredeck := SurfaceTool.new()
-	foredeck.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 4:
-		var a: Vector3 = RIBS[i]
-		var b: Vector3 = RIBS[i + 1]
-		panel(foredeck, hull_at(a, -1, 1), hull_at(a, 1, 1), hull_at(b, -1, 1), hull_at(b, 1, 1), false)
-	commit(foredeck, deck_cover).name = "CoveredBow"
-	SceneKit.box_at(self, Vector3(0, FLOOR - .05, .61), Vector3(1.84, .10, 3.18), deck_cover)
+	princecraft_model = PRINCECRAFT_MODEL.instantiate() as Node3D
+	princecraft_model.name = "PrincecraftHolidayDLX2016"
+	princecraft_model.position.y = MODEL_WATERLINE_OFFSET
+	add_child(princecraft_model)
+	for pivot_name: String in [OUTBOARD_PIVOT, PROPELLER_PIVOT, STEERING_WHEEL_PIVOT,
+		THROTTLE_PIVOT, SPEEDOMETER_PIVOT, TACHOMETER_PIVOT,
+		"RH_Fuel_Gauge_Needle_Pivot", "RH_Trim_Gauge_Needle_Pivot"]:
+		var pivot := model_marker(pivot_name)
+		if pivot != null:
+			model_pivots[pivot_name] = pivot
+			model_pivot_rest[pivot_name] = pivot.transform
+	# Preserve the existing simple collision deck while leaving the supplied
+	# detailed hull, cockpit, windscreen and canopy as the only visible geometry.
 	SceneKit.collider(self, Vector3(0, FLOOR - .05, .61), Vector3(1.90, .10, 3.17))
-	SceneKit.collider(self, Vector3(0, .43, -1.49), Vector3(1.28, .14, 1.17))
-	SceneKit.box_at(self, Vector3(0, .358, 2.18), Vector3(1.76, .19, .28), trim)
+	SceneKit.collider(self, Vector3(0, .18, -1.49), Vector3(1.28, .14, 1.17))
+	add_floor_gap_fill()
+	prepare_model_materials()
+	batch_static_model_geometry()
 
 
-static func hull_at(rib: Vector3, side: float, level: float) -> Vector3:
-	var keel := lerpf(-.40, .39, 1.0 - smoothstep(-2.60, -1.75, rib.x))
-	# Follow a shallow V below the chine and flare out toward the gunwale.
-	var width := lerpf(.038, .83, level / .30) if level <= .30 else lerpf(.83, 1.0, (level - .30) / .70)
-	return Vector3(side * rib.y * width, lerpf(keel, rib.z, level), rib.x)
+func add_floor_gap_fill() -> void:
+	# The imported cockpit pan leaves open seams between the bow pan, footwell
+	# and raised stern deck. A thin matching floor underlay closes those water-visible gaps.
+	var source := model_marker("RH_Cockpit_Floor") as MeshInstance3D
+	if source == null or source.mesh == null:
+		return
+	var material := source.get_active_material(0)
+	if material == null:
+		return
+	var fill := MeshInstance3D.new()
+	fill.name = "RH_Cockpit_Floor_Gap_Fill"
+	var plane := PlaneMesh.new()
+	plane.size = FLOOR_FILL_SIZE
+	fill.mesh = plane
+	fill.position = FLOOR_FILL_CENTER
+	fill.set_surface_override_material(0, material)
+	fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	princecraft_model.add_child(fill)
+	var reference := Node3D.new()
+	reference.name = "RH_Cockpit_Floor_Gap_Fill_Reference"
+	reference.position = FLOOR_FILL_CENTER
+	princecraft_model.add_child(reference)
 
 
-func band_detail(side: float) -> void:
-	hull_stripe(side, [
-		Vector3(-1.61, .788, .800), Vector3(-.90, .786, .815), Vector3(-.03, .753, .808),
-		Vector3(.43, .699, .791), Vector3(1.12, .662, .740), Vector3(1.98, .704, .722),
-	], gold, .010)
-	hull_stripe(side, [
-		Vector3(-.85, .751, .765), Vector3(-.36, .724, .809), Vector3(-.05, .671, .865),
-		Vector3(.38, .632, .878), Vector3(.87, .696, .868), Vector3(1.47, .739, .814),
-	], aluminum, .016)
-	hull_stripe(side, [
-		Vector3(-.28, .714, .728), Vector3(.20, .710, .763), Vector3(.63, .714, .778),
-		Vector3(1.36, .744, .767), Vector3(1.93, .761, .765),
-	], gold, .021)
+func batch_static_model_geometry() -> void:
+	var moving_ids: Dictionary = {}
+	for pivot_name: String in [OUTBOARD_PIVOT, PROPELLER_PIVOT, STEERING_WHEEL_PIVOT, THROTTLE_PIVOT,
+		SPEEDOMETER_PIVOT, TACHOMETER_PIVOT, "RH_Fuel_Gauge_Needle_Pivot", "RH_Trim_Gauge_Needle_Pivot"]:
+		var pivot: Node3D = model_pivots.get(pivot_name)
+		if is_instance_valid(pivot):
+			moving_ids[pivot.get_instance_id()] = true
+	var mesh_nodes: Array[MeshInstance3D] = []
+	collect_model_meshes(princecraft_model, princecraft_model, moving_ids, false, mesh_nodes)
+	var tools_by_material: Dictionary = {}
+	var materials_by_key: Dictionary = {}
+	var included: Array[MeshInstance3D] = []
+	for mesh_node: MeshInstance3D in mesh_nodes:
+		if mesh_node.mesh == null:
+			continue
+		var local_transform := princecraft_model.global_transform.affine_inverse() * mesh_node.global_transform
+		var appended := false
+		for surface_index in mesh_node.mesh.get_surface_count():
+			var material: Material = mesh_node.get_active_material(surface_index)
+			var material_key := material.get_instance_id() if material != null else 0
+			if not tools_by_material.has(material_key):
+				var surface_tool := SurfaceTool.new()
+				surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+				tools_by_material[material_key] = surface_tool
+				materials_by_key[material_key] = material
+			(tools_by_material[material_key] as SurfaceTool).append_from(mesh_node.mesh, surface_index, local_transform)
+			appended = true
+		if appended:
+			included.append(mesh_node)
+	for material_key: Variant in tools_by_material:
+		var combined := (tools_by_material[material_key] as SurfaceTool).commit()
+		if combined.get_surface_count() == 0:
+			continue
+		var material: Material = materials_by_key[material_key]
+		if material != null:
+			combined.surface_set_material(0, material)
+		var batch := MeshInstance3D.new()
+		batch.name = "StaticBatch_%d" % int(material_key)
+		batch.mesh = combined
+		princecraft_model.add_child(batch)
+	for mesh_node: MeshInstance3D in included:
+		mesh_node.queue_free()
+	for pivot_name: String in [OUTBOARD_PIVOT, PROPELLER_PIVOT, STEERING_WHEEL_PIVOT,
+		THROTTLE_PIVOT, SPEEDOMETER_PIVOT, TACHOMETER_PIVOT,
+		"RH_Fuel_Gauge_Needle_Pivot", "RH_Trim_Gauge_Needle_Pivot"]:
+		var pivot: Node3D = model_pivots.get(pivot_name)
+		if is_instance_valid(pivot):
+			batch_animated_part(pivot, moving_ids)
 
 
-func hull_stripe(side: float, marks: Array[Vector3], paint: Material, relief: float) -> void:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in marks.size() - 1:
-		var a := marks[i]
-		var b := marks[i + 1]
-		var sections := maxi(1, ceili((b.x - a.x) / .10))
-		for section in sections:
-			var start := a.lerp(b, float(section) / sections)
-			var end := a.lerp(b, float(section + 1) / sections)
-			panel(surface, stripe_point(start.x, start.y, side, relief), stripe_point(end.x, end.y, side, relief),
-				stripe_point(start.x, start.z, side, relief), stripe_point(end.x, end.z, side, relief), side < 0)
-	commit(surface, paint)
+func prepare_model_materials() -> void:
+	for mesh_node in princecraft_model.find_children("*", "MeshInstance3D", true, false):
+		var instance := mesh_node as MeshInstance3D
+		if instance.mesh == null:
+			continue
+		for surface_index in instance.mesh.get_surface_count():
+			var material: Material = instance.get_active_material(surface_index)
+			if material is StandardMaterial3D and (material as StandardMaterial3D).albedo_color.a < .999:
+				var standard := material as StandardMaterial3D
+				standard.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				standard.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 
-static func stripe_point(z: float, level: float, side: float, relief: float) -> Vector3:
-	for i in RIBS.size() - 1:
-		var a: Vector3 = RIBS[i]
-		var b: Vector3 = RIBS[i + 1]
-		if z <= b.x:
-			var u := inverse_lerp(a.x, b.x, z)
-			var v := inverse_lerp(.30, 1.0, level)
-			var low_a := hull_at(a, side, .30)
-			var low_b := hull_at(b, side, .30)
-			var high_a := hull_at(a, side, 1.0)
-			var high_b := hull_at(b, side, 1.0)
-			var at := low_a + (low_b - low_a) * u + (high_a - low_a) * v if u + v <= 1.0 else (
-				high_b + (high_a - high_b) * (1.0 - u) + (low_b - high_b) * (1.0 - v))
-			return at + Vector3.RIGHT * side * relief
-	return hull_at(RIBS[-1], side, level)
+func batch_animated_part(pivot_root: Node3D, moving_ids: Dictionary) -> void:
+	var meshes: Array[MeshInstance3D] = []
+	for child: Node in pivot_root.get_children():
+		collect_model_meshes(child, pivot_root, moving_ids, false, meshes, true)
+	var tools_by_material: Dictionary = {}
+	var materials_by_key: Dictionary = {}
+	var included: Array[MeshInstance3D] = []
+	for mesh_node: MeshInstance3D in meshes:
+		if mesh_node.mesh == null:
+			continue
+		var local_transform := pivot_root.global_transform.affine_inverse() * mesh_node.global_transform
+		for surface_index in mesh_node.mesh.get_surface_count():
+			var material: Material = mesh_node.get_active_material(surface_index)
+			var material_key := material.get_instance_id() if material != null else 0
+			if not tools_by_material.has(material_key):
+				var surface_tool := SurfaceTool.new()
+				surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+				tools_by_material[material_key] = surface_tool
+				materials_by_key[material_key] = material
+			(tools_by_material[material_key] as SurfaceTool).append_from(mesh_node.mesh, surface_index, local_transform)
+			if not included.has(mesh_node):
+				included.append(mesh_node)
+	for material_key: Variant in tools_by_material:
+		var combined := (tools_by_material[material_key] as SurfaceTool).commit()
+		if combined.get_surface_count() == 0:
+			continue
+		var material: Material = materials_by_key[material_key]
+		if material != null:
+			combined.surface_set_material(0, material)
+		var batch := MeshInstance3D.new()
+		batch.name = "PartBatch_%d" % int(material_key)
+		batch.mesh = combined
+		pivot_root.add_child(batch)
+	for mesh_node: MeshInstance3D in included:
+		mesh_node.queue_free()
 
 
-func hull_label(value: String, at: Vector3, yaw: float, pixel: float, ink: Color) -> void:
-	var label := Label3D.new()
-	label.text = value
-	label.font_size = 42
-	label.pixel_size = pixel
-	label.outline_size = 0
-	label.modulate = ink
-	label.position = at
-	label.rotation.y = yaw
-	add_child(label)
-
-
-func build_cockpit() -> void:
-	build_inner_walls()
-	for x: float in [-.51, .49]:
-		var seat := Node3D.new()
-		seat.name = "PassengerSeat" if x < 0.0 else "HelmSeat"
-		add_child(seat)
-		seat.position = Vector3(x, FLOOR, .29)
-		Tools.tube(seat, Vector3(0, .026, 0), Vector3(0, .340, 0), .073, .055, aluminum)
-		SceneKit.box_at(seat, Vector3(0, .372, .015), Vector3(.48, .114, .46), cushion)
-		SceneKit.box_at(seat, Vector3(0, .347, .03), Vector3(.49, .071, .47), seat_shell)
-		var back := SceneKit.box_at(seat, Vector3(0, .565, .216), Vector3(.46, .35, .105), cushion)
-		back.rotation.x = -.14
-		SceneKit.box_at(seat, Vector3(0, .569, .272), Vector3(.465, .34, .047), seat_shell).rotation.x = -.14
-	build_helm()
-	SceneKit.box_at(self, Vector3(-.51, .649, -.726), Vector3(.61, .177, .204), seat_shell).rotation.x = -.38
-	SceneKit.box_at(self, Vector3(0, .447, -.949), Vector3(1.87, .277, .116), liner).name = "ForwardBulkhead"
-	SceneKit.box_at(self, Vector3(0, .49, 1.89), Vector3(1.50, .245, .36), cushion)
-	for side: float in [-1.0, 1.0]:
-		for z: float in [-1.31, 1.78]:
-			Tools.tube(self, Vector3(side * .88, .557, z - .095),
-				Vector3(side * .88, .557, z + .095), .018, .013, aluminum)
-
-
-func build_inner_walls() -> void:
-	# The liner meets the sole and returns over the existing hull edge. Keep
-	# the gunwale low at the launch dock boarding point.
-	var wall := SurfaceTool.new()
-	wall.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cap := SurfaceTool.new()
-	cap.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for side: float in [-1.0, 1.0]:
-		for i in range(4, RIBS.size() - 1):
-			var a := hull_at(RIBS[i], side, 1.0)
-			var b := hull_at(RIBS[i + 1], side, 1.0)
-			var inner_a := a - Vector3(side * .080, .012, 0)
-			var inner_b := b - Vector3(side * .080, .012, 0)
-			var foot_a := Vector3(side * minf(.88, absf(inner_a.x)), FLOOR - .018, a.z)
-			var foot_b := Vector3(side * minf(.88, absf(inner_b.x)), FLOOR - .018, b.z)
-			panel(wall, foot_a, foot_b, inner_a, inner_b, side > 0.0)
-			panel(cap, inner_a, inner_b, a, b, side > 0.0)
-			Tools.tube(self, inner_a.lerp(a, .45) + Vector3.UP * .02,
-				inner_b.lerp(b, .45) + Vector3.UP * .02, .034, .034, seat_shell)
-		var upholstery := SceneKit.box_at(self, Vector3(side * .914, .430, .64),
-			Vector3(.058, .115, .98), cushion)
-		upholstery.rotation.z = -side * .15
-		SceneKit.box_at(self, Vector3(side * .900, .427, 1.52), Vector3(.07, .111, .66), liner)
-	var transom := Vector3(0, .420, 2.29)
-	SceneKit.box_at(self, transom, Vector3(1.78, .23, .11), liner)
-	commit(wall, liner).name = "CockpitLiner"
-	commit(cap, seat_shell).name = "GunwaleCaps"
+func collect_model_meshes(node: Node, model_root: Node3D, moving_ids: Dictionary,
+		in_moving_part: bool, meshes: Array[MeshInstance3D], allow_other_pivots := false) -> void:
+	var is_other_pivot := allow_other_pivots and node is Node3D and node != model_root and moving_ids.has(node.get_instance_id())
+	if is_other_pivot:
+		return
+	var is_moving := in_moving_part or moving_ids.has(node.get_instance_id())
+	if node is MeshInstance3D and not is_moving:
+		meshes.append(node as MeshInstance3D)
+	for child: Node in node.get_children():
+		collect_model_meshes(child, model_root, moving_ids, is_moving, meshes)
 
 
 func build_controls() -> void:
@@ -281,112 +290,61 @@ func build_controls() -> void:
 	console.metal = aluminum
 	console.accent = gold
 	console.grip = black
-	console.screen = dash_screen
 	mount_controls(console, Transform3D(Basis(Vector3.RIGHT, -.43), Vector3(.49, .942, -.535)),
 		Transform3D(Basis.IDENTITY, Vector3(.865, .552, -.103)))
+	helm_wheel = model_pivots.get(STEERING_WHEEL_PIVOT)
+	hide_console_visuals(helm_console, helm_console.ignition_key)
+	var generated_quadrant := get_node_or_null("ThrottleQuadrant")
+	if generated_quadrant is Node3D:
+		(generated_quadrant as Node3D).visible = false
 
 
-func build_helm() -> void:
-	SceneKit.box_at(self, Vector3(.49, .765, -.549), Vector3(.17, .19, .128), trim)
-	var shaft := Node3D.new()
-	shaft.name = "SteeringShaft"
-	shaft.position = Vector3(.49, .814, -.303)
-	shaft.rotation.x = -.34
-	add_child(shaft)
-	Tools.tube(shaft, Vector3(0, 0, -.261), Vector3.ZERO, .047, .045, trim)
-	helm_wheel = Node3D.new()
-	helm_wheel.name = "WheelHub"
-	shaft.add_child(helm_wheel)
-	var wheel := TorusMesh.new()
-	wheel.inner_radius = .130
-	wheel.outer_radius = .161
-	wheel.rings = 24
-	wheel.ring_segments = 12
-	SceneKit.mesh_at(helm_wheel, wheel, Vector3.ZERO, trim).rotation.x = PI * .5
-	for i in 3:
-		var angle := TAU * i / 3.0 - PI * .5
-		var spoke := Vector3(cos(angle), sin(angle), 0)
-		Tools.tube(helm_wheel, Vector3.ZERO, spoke * WHEEL_RADIUS, .014, .009, aluminum)
-	Tools.tube(helm_wheel, Vector3(0, 0, -.022), Vector3(0, 0, .027), .050, .043, trim)
+func hide_console_visuals(node: Node, keep_visible: Node) -> void:
+	for child: Node in node.get_children():
+		if child == keep_visible:
+			continue
+		if child is GeometryInstance3D:
+			(child as GeometryInstance3D).visible = false
+	if node != keep_visible:
+		for child: Node in node.get_children():
+			if child != keep_visible:
+				hide_console_visuals(child, keep_visible)
 
 
-func build_windshield() -> void:
-	var glass := SceneKit.paint(Color(.47, .66, .65, .22), .19, .08)
-	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var mesh := SurfaceTool.new()
-	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var mid_low := Vector3(0, .733, -.97)
-	var mid_high := Vector3(0, 1.228, -.55)
-	var nose := Vector3(0, .522, -1.027)
-	var cowl := SurfaceTool.new()
-	cowl.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cowl_paint := trim.duplicate() as StandardMaterial3D
-	cowl_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for side: float in [-1.0, 1.0]:
-		var base := Vector3(side * .91, .697, -.855)
-		var peak := Vector3(side * .82, 1.177, -.411)
-		var aft := Vector3(side * .927, .660, .13)
-		panel(mesh, mid_low, base, mid_high, peak, side < 0)
-		panel(mesh, base, aft, peak, aft, side < 0)
-		var bow_edge := hull_at(RIBS[3].lerp(RIBS[4], .83), side, 1.0)
-		var rim := hull_at(RIBS[4].lerp(RIBS[5], .087), side, 1.0)
-		var middle := hull_at(RIBS[5], side, 1.0)
-		var rear := hull_at(RIBS[5].lerp(RIBS[6], .427), side, 1.0)
-		var sill := base.lerp(aft, (-.28 - base.z) / (aft.z - base.z))
-		panel(cowl, nose, bow_edge, mid_low, base, side < 0)
-		var corner := [bow_edge, base, rim] if side < 0.0 else [bow_edge, rim, base]
-		for vertex: Vector3 in corner:
-			cowl.add_vertex(vertex)
-		panel(cowl, rim, middle, base, sill, side < 0)
-		panel(cowl, middle, rear, sill, aft, side < 0)
-		for segment: Array in [[mid_low, base], [mid_high, peak], [base, peak], [peak, aft], [base, aft]]:
-			Tools.tube(self, segment[0], segment[1], .018, .018, aluminum)
-	Tools.tube(self, mid_low, mid_high, .015, .015, aluminum)
-	commit(mesh, glass).name = "RakedWindshield"
-	commit(cowl, cowl_paint).name = "WindshieldCowlAndSideInfill"
+func wake_reference_global_position() -> Vector3:
+	var marker := model_marker("RH_Wake_Reference")
+	return marker.global_position if marker != null else motor.prop.global_position
 
 
-func build_canopy() -> void:
-	var bows := [
-		Vector3(-.60, 1.65, .84), Vector3(-.22, 1.84, .91),
-		Vector3(.66, 1.98, .96), Vector3(1.43, 1.966, .94), Vector3(1.74, 1.904, .90),
-	]
-	var roof := SurfaceTool.new()
-	roof.begin(Mesh.PRIMITIVE_TRIANGLES)
-	canopy.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for i in bows.size() - 1:
-		var a: Vector3 = bows[i]
-		var b: Vector3 = bows[i + 1]
-		for strip in 8:
-			var left := float(strip) / 4.0 - 1.0
-			var right := float(strip + 1) / 4.0 - 1.0
-			panel(roof, canopy_at(a, left), canopy_at(a, right), canopy_at(b, left), canopy_at(b, right), false)
-		for side: float in [-1.0, 1.0]:
-			Tools.tube(self, canopy_at(a, side), canopy_at(b, side), .016, .016, binding)
-	for bow: Vector3 in bows:
-		for strip in 8:
-			Tools.tube(self, canopy_at(bow, float(strip) / 4.0 - 1.0),
-				canopy_at(bow, float(strip + 1) / 4.0 - 1.0), .009, .009, binding)
-	commit(roof, canopy).name = "TanCanvasCanopy"
-	for side: float in [-1.0, 1.0]:
-		var hip := Vector3(side * .94, .551, .62)
-		Tools.tube(self, hip, canopy_at(bows[3], side), .016, .014, aluminum)
-		Tools.tube(self, hip, canopy_at(bows[1], side), .014, .014, aluminum)
-		Tools.tube(self, Vector3(side * .909, .55, 1.83), canopy_at(bows[4], side), .013, .012, aluminum)
-		Tools.tube(self, Vector3(side * .92, .68, -.55), canopy_at(bows[0], side), .012, .010, aluminum)
+func update_motor(delta: float) -> void:
+	super.update_motor(delta)
+	animate_model_pivots(delta)
 
 
-static func canopy_at(bow: Vector3, across: float) -> Vector3:
-	return Vector3(bow.z * across, bow.y - .082 * across * across, bow.x)
-
-
-static func panel(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, flip: bool) -> void:
-	for vertex: Vector3 in [a, c, b, c, d, b] if flip else [a, b, c, b, d, c]:
-		surface.add_vertex(vertex)
-
-
-func commit(surface: SurfaceTool, material: Material) -> MeshInstance3D:
-	surface.index()
-	surface.generate_normals()
-	return SceneKit.mesh_at(self, surface.commit(), Vector3.ZERO, material)
+func animate_model_pivots(delta: float) -> void:
+	var outboard: Node3D = model_pivots.get(OUTBOARD_PIVOT)
+	if is_instance_valid(outboard) and is_instance_valid(motor):
+		outboard.transform = model_pivot_rest[OUTBOARD_PIVOT] * Transform3D(Basis(Vector3.UP, motor.steering), Vector3.ZERO)
+	var propeller: Node3D = model_pivots.get(PROPELLER_PIVOT)
+	if is_instance_valid(propeller) and is_instance_valid(motor):
+		var gear_direction := float(motor.gear)
+		propeller_angle = wrapf(propeller_angle + TAU * motor.rpm / 60.0 / 2.31 * gear_direction * delta, 0.0, TAU)
+		propeller.transform = model_pivot_rest[PROPELLER_PIVOT] * Transform3D(Basis(Vector3.BACK, propeller_angle), Vector3.ZERO)
+	var steering_wheel: Node3D = model_pivots.get(STEERING_WHEEL_PIVOT)
+	if is_instance_valid(steering_wheel):
+		steering_wheel.transform = model_pivot_rest[STEERING_WHEEL_PIVOT] * \
+			Transform3D(Basis(Vector3.BACK, -wheel_angle * 1.272), Vector3.ZERO)
+	var throttle_lever: Node3D = model_pivots.get(THROTTLE_PIVOT)
+	if is_instance_valid(throttle_lever):
+		throttle_lever.transform = model_pivot_rest[THROTTLE_PIVOT] * \
+			Transform3D(Basis(Vector3.RIGHT, -throttle * .65), Vector3.ZERO)
+	var speedometer: Node3D = model_pivots.get(SPEEDOMETER_PIVOT)
+	if is_instance_valid(speedometer):
+		var speed_ratio := clampf(absf(speed) / maxf(speed_limit(false), .1), 0.0, 1.0)
+		speedometer.transform = model_pivot_rest[SPEEDOMETER_PIVOT] * \
+			Transform3D(Basis(Vector3.BACK, -speed_ratio * deg_to_rad(230.0)), Vector3.ZERO)
+	var tachometer: Node3D = model_pivots.get(TACHOMETER_PIVOT)
+	if is_instance_valid(tachometer) and is_instance_valid(motor):
+		var rpm_ratio := clampf(motor.rpm / Outboard.WIDE_OPEN_RPM, 0.0, 1.0)
+		tachometer.transform = model_pivot_rest[TACHOMETER_PIVOT] * \
+			Transform3D(Basis(Vector3.BACK, -rpm_ratio * deg_to_rad(230.0)), Vector3.ZERO)

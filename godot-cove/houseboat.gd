@@ -130,6 +130,10 @@ func helm_anchor() -> Vector3:
 	return Vector3(0, .39, .67) if skiff else HELM
 
 
+func wake_reference_global_position() -> Vector3:
+	return motor.prop.global_position
+
+
 func fuel_tank_mount() -> Vector3:
 	return Vector3(-.27, .36, 1.49) if skiff else (Vector3(-.92, .91, 8.15) if restoration_design else Vector3(-1.07, .75, -1.69))
 
