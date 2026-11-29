@@ -74,11 +74,24 @@ func run() -> void:
 	check(is_equal_approx(world.player.velocity.y, 4.0), "Tuck must use standard vertical launch speed")
 	var capsule := world.player_collision.shape as CapsuleShape3D
 	check(capsule.height < world.crouch_height, "Takeoff must tuck the capsule")
+	var saw_apex := false
 	for frame in range(60):
 		await physics_frame
+		var was_tucked := world.crouch_tucked
+		var previous_velocity := world.player.velocity.y
+		var previous_eye := world.eye.global_position.y
 		world.walk_on_ground(STEP, Vector3.ZERO, frame == 4)
+		if was_tucked and not world.crouch_tucked:
+			saw_apex = true
+			var eye_delta := world.eye.global_position.y - previous_eye
+			print("Apex untuck: eye delta %.4f m, velocity %.4f to %.4f m/s" % [
+				eye_delta, previous_velocity, world.player.velocity.y])
+			check(eye_delta <= .001 and eye_delta >= -.015, "Eye must start descending smoothly at the apex")
+			check(is_equal_approx(world.player.velocity.y, previous_velocity - STEP * 13.0),
+				"Capsule expansion must preserve normal gravity")
 		if frame == 4:
 			check(world.player.velocity.y < 4.0, "Pressing jump midair must not reset velocity")
+	check(saw_apex, "Fixture must exercise capsule expansion at the apex")
 	check(world.player.is_on_floor() and world.crouched, "Holding crouch must land crouched")
 	check(is_equal_approx(capsule.height, world.crouch_height), "Landing must restore crouch capsule")
 	check(absf(world.player.position.y) < .015, "Landing must return feet to floor level")
@@ -113,6 +126,35 @@ func run() -> void:
 	await physics_frame
 	world.walk_on_ground(STEP, Vector3.ZERO, false)
 	check(not world.crouched, "Release must stand once there is clearance")
+
+	world.walk_on_ground(STEP, Vector3.ZERO, true)
+	check(not world.crouch_tucked and is_equal_approx(world.player.velocity.y, 4.0),
+		"Normal jump must keep its launch speed and standing capsule")
+	for frame in range(45):
+		await physics_frame
+		world.walk_on_ground(STEP, Vector3.ZERO, false)
+
+	Input.action_press("sprint")
+	for frame in range(12):
+		await physics_frame
+		world.walk_on_ground(STEP, Vector3.RIGHT, false)
+	check(world.sprint_blend > 0.0, "Fixture must be sprinting before crouch jump")
+	Input.action_press("crouch")
+	await physics_frame
+	world.walk_on_ground(STEP, Vector3.RIGHT, true)
+	check(world.crouch_tucked and is_equal_approx(world.player.velocity.x, world.crouch_speed),
+		"Jumping from sprint into crouch must use crouched movement speed")
+	Input.action_release("sprint")
+	for frame in range(45):
+		await physics_frame
+		var previous_eye := world.eye.global_position.y
+		var was_tucked := world.crouch_tucked
+		world.walk_on_ground(STEP, Vector3.RIGHT, false)
+		if was_tucked and not world.crouch_tucked:
+			check(world.eye.global_position.y <= previous_eye + .001,
+				"Moving crouch jump must start descending without an upward camera snap")
+	check(world.player.is_on_floor() and world.crouched, "Moving crouch jump must land crouched")
+	Input.action_release("crouch")
 
 	world.input_enabled = false
 	world.walk_on_ground(STEP, Vector3.ZERO, true)

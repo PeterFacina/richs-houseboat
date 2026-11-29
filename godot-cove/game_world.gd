@@ -1289,7 +1289,7 @@ func walk_on_ground(delta: float, walk: Vector3, jump_pressed: bool) -> void:
 		ground_motion = (velocity - player.get_platform_velocity()).slide(Vector3.UP)
 	else:
 		sprint_blend = 0.0
-	update_stance_camera(delta)
+	update_stance_camera(delta, maxf(0.0, before.y - player.global_position.y))
 
 
 func try_walk_step(desired: Vector3) -> bool:
@@ -1342,7 +1342,7 @@ func set_crouched(active: bool) -> void:
 	player_collision.position.y = capsule.height * .5
 
 
-func update_stance_camera(delta: float) -> void:
+func update_stance_camera(delta: float, fall_distance: float) -> void:
 	crouch_camera_blend = move_toward(crouch_camera_blend, float(crouched), delta / crouch_transition_time) if camera_motion.smoothing > 0.0 else float(crouched)
 	var eye_height := lerpf(STANDING_EYE, crouch_height - .10, smoothstep(0, 1, crouch_camera_blend))
 	if crouched and crouch_camera_blend < 1.0:
@@ -1354,9 +1354,17 @@ func update_stance_camera(delta: float) -> void:
 		if not hit.is_empty():
 			eye_height = minf(eye_height, hit.position.y - player.global_position.y - eye.near)
 	step_eye_offset *= exp(-delta * lerpf(24.0, 7.5, camera_motion.smoothing)) if camera_motion.smoothing > 0.0 else 0.0
-	tuck_camera_offset = move_toward(tuck_camera_offset, 0.0, delta * CROUCH_TUCK / crouch_transition_time)
-	eye.position.y = minf(eye_height - tuck_camera_offset, crouch_height - CROUCH_TUCK - .10) if crouch_tucked else eye_height - tuck_camera_offset
-	eye.position.y -= step_eye_offset
+	# Keep the takeoff lift out of the eye position until the capsule can expand.
+	# Recover only part of each airborne downward step so the eye keeps descending.
+	if not crouch_tucked and tuck_camera_offset > 0.0:
+		var recovery := fall_distance * .5
+		if player.is_on_floor() and is_zero_approx(fall_distance):
+			recovery = delta * CROUCH_TUCK / crouch_transition_time
+		tuck_camera_offset = move_toward(tuck_camera_offset, 0.0, recovery)
+	eye_height -= tuck_camera_offset
+	if crouch_tucked:
+		eye_height = minf(eye_height, crouch_height - CROUCH_TUCK - .10)
+	eye.position.y = eye_height - step_eye_offset
 
 
 func reset_foot_stance() -> void:

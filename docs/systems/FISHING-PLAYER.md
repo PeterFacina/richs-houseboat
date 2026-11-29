@@ -18,7 +18,7 @@ Open **Vehicle Controls** from the pause menu for driving, helm, mowing, submers
 
 ### Context controls and crouch jump
 
-Hold F1 during play for the current activity's controls. On foot, Space jumps, Left Ctrl crouches, and Left Shift sprints. Jump from crouch to tuck your feet and clear a slightly higher edge at the usual jump speed. Hold crouch to land low, or release it to stand when there is headroom. Toggle crouch remains available under Movement in the pause menu.
+Hold F1 during play for the current activity's controls. On foot, Space jumps, Left Ctrl crouches, and Left Shift sprints. Jump from crouch to tuck your feet and clear a slightly higher edge at the usual jump speed. Hold crouch to land low, or release it to stand when there is headroom. Toggle crouch remains available under Movement in the pause menu. When the capsule expands on descent, the first-person eye offset recovers with downward movement to maintain a continuous camera path.
 
 | Activity | Default controls |
 | --- | --- |
