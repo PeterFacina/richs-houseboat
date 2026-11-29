@@ -17,11 +17,11 @@ var rich: Rich
 var beer: Node3D
 var beer_mount: Basis
 var clock := 0.0
-var menu: VBoxContainer
+var menu: Control
 var start: Button
 var multiplayer_button: Button
 var settings_button: Button
-var whats_new_button: Button
+var updates_button: Button
 var status: Label
 var settings: Settings
 var loading := false
@@ -155,14 +155,18 @@ func build_menu() -> void:
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 	scrim.offset_right = 570
 
-	menu = VBoxContainer.new()
+	menu = Control.new()
 	menu.theme = MenuTheme.get_theme()
-	menu.position = Vector2(MenuTheme.MARGIN, 59)
-	menu.add_theme_constant_override("separation", 15)
+	menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	menu_layer.add_child(menu)
+	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var content := VBoxContainer.new()
+	content.position = Vector2(MenuTheme.MARGIN, 59)
+	content.add_theme_constant_override("separation", 15)
+	menu.add_child(content)
 	var heading := VBoxContainer.new()
 	heading.add_theme_constant_override("separation", -17)
-	menu.add_child(heading)
+	content.add_child(heading)
 	for line in [MenuTheme.text("RICH’S", 69, MenuTheme.GOLD, true), MenuTheme.text("HOUSEBOAT", 62, MenuTheme.CREAM, true)]:
 		line.add_theme_color_override("font_shadow_color", Color("#132027ad"))
 		line.add_theme_constant_override("shadow_offset_y", 3)
@@ -171,7 +175,7 @@ func build_menu() -> void:
 	var actions := VBoxContainer.new()
 	actions.add_theme_constant_override("separation", MenuTheme.GAP)
 	actions.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	menu.add_child(actions)
+	content.add_child(actions)
 	start = add_action(actions, "Play Solo", true, open_slots)
 	slots = SoloSlots.new()
 	menu_layer.add_child(slots)
@@ -197,14 +201,27 @@ func build_menu() -> void:
 	status = MenuTheme.text("", 15, MenuTheme.CREAM)
 	status.text = arrival_message
 	status.visible = not arrival_message.is_empty()
-	menu.add_child(status)
-	whats_new_button = add_action(actions, "What’s New", false, func(): GameRelease.show_popup(menu_layer))
-	menu.add_child(MenuTheme.text(GameRelease.version_text(), 14, MenuTheme.CREAM))
+	content.add_child(status)
+	content.add_child(MenuTheme.text(GameRelease.version_text(), 14, MenuTheme.CREAM))
+	updates_button = add_action(menu, "Updates", false, open_updates)
+	updates_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	updates_button.offset_left = MenuTheme.MARGIN
+	updates_button.offset_right = MenuTheme.MARGIN + updates_button.get_combined_minimum_size().x
+	updates_button.offset_top = -MenuTheme.MARGIN - updates_button.get_combined_minimum_size().y
+	updates_button.offset_bottom = -MenuTheme.MARGIN
+	settings_button.focus_neighbor_bottom = settings_button.get_path_to(updates_button)
+	updates_button.focus_neighbor_top = updates_button.get_path_to(settings_button)
 	start.grab_focus()
-	GameRelease.show_popup.call_deferred(menu_layer)
 
 
-func add_action(parent: VBoxContainer, caption: String, primary: bool, action: Callable) -> Button:
+func open_updates() -> void:
+	if GameRelease.show_popup(menu_layer, func():
+		menu.show()
+		updates_button.grab_focus()):
+		menu.hide()
+
+
+func add_action(parent: Control, caption: String, primary: bool, action: Callable) -> Button:
 	var button := MenuTheme.button(caption, &"TitleStart" if primary else &"TitleAction")
 	button.custom_minimum_size.x = 249
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -233,6 +250,7 @@ func launch(multiplayer_trip: bool, slot := 0) -> void:
 	start.disabled = true
 	multiplayer_button.disabled = true
 	settings_button.disabled = true
+	updates_button.disabled = true
 	# Draw the loading state before the river's main-thread scene setup.
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -267,4 +285,5 @@ func launch_failed(error: Error) -> void:
 	start.disabled = false
 	multiplayer_button.disabled = not ClassDB.class_exists("ENetMultiplayerPeer")
 	settings_button.disabled = false
+	updates_button.disabled = false
 	start.grab_focus()
