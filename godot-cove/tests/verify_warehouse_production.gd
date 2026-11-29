@@ -46,6 +46,8 @@ func exercise() -> void:
 	var game = load("res://game_world.tscn").instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
+	game.set_process_input(false)
+	game.set_process_unhandled_input(false)
 	var build: Node = game.properties
 	var market = game.warehouse_market
 	var ledger: Ledger = game.campaign.ledger
