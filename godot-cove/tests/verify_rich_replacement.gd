@@ -10,12 +10,38 @@ func check(ok: bool, label: String) -> void:
 	if not ok:
 		failures += 1
 
+func check_imported_surfaces(model: Node3D) -> void:
+	var normal_mapped := 0
+	var goatee := 0
+	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		if node.mesh == null:
+			continue
+		for index in node.mesh.get_surface_count():
+			var material := node.mesh.surface_get_material(index) as StandardMaterial3D
+			if material == null:
+				continue
+			var format: int = node.mesh.surface_get_format(index)
+			if material.normal_enabled and material.normal_texture != null:
+				normal_mapped += 1
+				check(format & Mesh.ARRAY_FORMAT_TEX_UV != 0 and format & Mesh.ARRAY_FORMAT_TANGENT != 0,
+					"Normal-mapped surface has UVs and tangents: " + material.resource_name)
+			if material.resource_name.begins_with("Rich_Goatee_V2_Color_"):
+				goatee += 1
+				check(not material.normal_enabled
+					and node.skin != null
+					and format & Mesh.ARRAY_FORMAT_BONES != 0 and format & Mesh.ARRAY_FORMAT_WEIGHTS != 0,
+					"Color-only goatee surface retains skinning: " + material.resource_name)
+	check(normal_mapped == 7, "All seven normal-mapped surfaces checked")
+	check(goatee == 4, "All four color-only goatee surfaces checked")
+
+
 func run() -> void:
 	var rich = load("res://rich_model.gd").new()
 	root.add_child(rich)
 	rich.build()
 	var visual = rich.replacement
 	var skeleton: Skeleton3D = visual.skeleton
+	check_imported_surfaces(visual.model)
 	check(skeleton.get_bone_count() == 53, "MPFB rig loaded")
 	check(visual.mouths.size() == 4, "face and attachments share dialogue morph")
 	var placement: Transform3D = rich.transform
