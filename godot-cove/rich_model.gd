@@ -19,6 +19,7 @@ var arm_surfaces: Array[ShaderMaterial] = []
 var face: ShaderMaterial
 var head_turn := 0.0
 var jaw := 0.0
+var replacement: Node3D
 
 
 func build(with_props := true) -> void:
@@ -54,6 +55,18 @@ func build(with_props := true) -> void:
 	if with_props:
 		build_wrench(wrists[0])
 		build_beer(wrists[1])
+	# Keep the existing pose handles: title, tennis and dialogue animate these directly.
+	# Only their rendered body is replaced; props retain their existing mounts.
+	for mesh: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		if not is_ancestor_of(mesh):
+			continue
+		if wrists.any(func(wrist: Node3D) -> bool: return wrist.is_ancestor_of(mesh)):
+			if mesh.name != "Palm":
+				continue
+		mesh.hide()
+	replacement = preload("res://rich_skeletal_visual.gd").new()
+	add_child(replacement)
+	replacement.setup(self)
 
 
 func build_leg(side: float, shorts: Material, skin: Material) -> void:
@@ -103,32 +116,17 @@ func build_arm(side: float, shirt: Material, cuff: Material, skin: StandardMater
 
 
 func build_beer(wrist: Node3D) -> void:
-	var can := joint(wrist, Vector3(-.035, -.073, .046), "BeerCan")
-	can.rotation.z = .20
-	var body := CylinderMesh.new()
-	body.top_radius = .032
-	body.bottom_radius = .032
-	body.height = .110
-	Kit.mesh_at(can, body, Vector3.ZERO, Kit.paint(Color("#287349"), .45))
-	var aluminum := Kit.paint(Color("#b9bfc0"), .32, .65)
-	for end: float in [-1.0, 1.0]:
-		var rim := CylinderMesh.new()
-		rim.top_radius = .0325
-		rim.bottom_radius = .0325
-		rim.height = .005
-		Kit.mesh_at(can, rim, Vector3.UP * end * .055, aluminum)
-	var badge := Label3D.new()
-	badge.text = "BEER"
-	badge.font_size = 32
-	badge.pixel_size = .00042
-	badge.position = Vector3(0, 0, .033)
-	can.add_child(badge)
+	var can := joint(wrist, Vector3(-.040, -.139, .004), "BeerCan")
+	can.rotation = Vector3(PI * .5, .0, .0)
+	var props := preload("res://cabin_props.gd")
+	var artwork := props.make(can, props.Item.MOLSON, Vector3.DOWN * .058)
+	artwork.get_node("OpenedCan").show()
 
 
 func build_wrench(wrist: Node3D) -> void:
 	var steel := Kit.paint(Color("#797e79"), .35, .58)
-	var tool := joint(wrist, Vector3(.006, -.060, .025), "BoxEndWrench")
-	tool.rotation = Vector3(.35, -.34, -.76)
+	var tool := joint(wrist, Vector3(.025, -.081, .024), "BoxEndWrench")
+	tool.rotation = Vector3(1.32, .0, -.20)
 	var handle := Tools.shell(tool, Vector3(0, -.064, 0), Vector3(.019, .160, .010), steel)
 	handle.rotation.z = -.018
 	for y: float in [-.145, .015]:
