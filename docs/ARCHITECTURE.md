@@ -18,6 +18,7 @@ This is a short navigation map, not a complete specification. Source in the curr
 | Host/guest, shared controls, replicated poses | [Multiplayer](systems/MULTIPLAYER.md) |
 | Fishing, on-foot input, tools | [Fishing and player](systems/FISHING-PLAYER.md) |
 | Camera, contextual interaction, idle poses, dynamic weather | [Gameplay polish](systems/GAMEPLAY-POLISH.md) |
+| Smartphone, messages and phone controls | [Smartphone](systems/SMARTPHONE.md) |
 | XP, jobs, economy and saves | [Progression and economy](systems/PROGRESSION-ECONOMY.md) |
 | Buildings, exterior glazing and site access | [Building sites and street connections](systems/BUILDING-SITES.md) |
 | Town, roads and vehicles | `deep_river_*.gd`, `marina_car*.gd`, `vehicle_driver.gd` (search actual callers) |
