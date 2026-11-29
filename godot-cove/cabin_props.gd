@@ -83,8 +83,8 @@ static func build_can(prop: Node3D, molson: bool) -> void:
 	tube(prop, Vector3(0, .103, 0), Vector3(0, .115, 0), .033, .027, silver)
 	ring(prop, Vector3(0, .114, 0), .024, .029, silver)
 	ring(prop, Vector3(0, .003, 0), .027, .032, silver)
-	tube(prop, Vector3(0, .008, 0), Vector3(0, .019, 0), .033, .033, accent)
-	tube(prop, Vector3(0, .084, 0), Vector3(0, .092, 0), .033, .033, accent)
+	tube(prop, Vector3(0, .008, 0), Vector3(0, .019, 0), .034, .034, accent)
+	tube(prop, Vector3(0, .084, 0), Vector3(0, .092, 0), .034, .034, accent)
 	var tab := ring(prop, Vector3(0, .117, -.004), .004, .008, silver)
 	tab.scale.z = 1.53
 	var opening := Kit.paint(Color("#414643"), .78)

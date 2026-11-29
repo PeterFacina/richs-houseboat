@@ -86,8 +86,8 @@ func build_rich() -> void:
 	rich.wrists[0].get_node("BoxEndWrench").hide()
 	beer = rich.wrists[1].get_node("BeerCan")
 	beer.reparent(rich.wrists[0], false)
-	beer.position = Vector3(.029, -.065, .036)
-	beer.rotation.z = -.20
+	beer.position = Vector3(.040, -.139, .004)
+	beer.rotation = Vector3(PI * .5, .0, .0)
 	beer_mount = beer.basis
 
 
@@ -113,7 +113,7 @@ func animate_rich(delta: float) -> void:
 	var sip_axis := rich.head.global_basis.orthonormalized()
 	var can_basis := rich.global_basis * Basis(Vector3.RIGHT, lerpf(.10, -.97, sip))
 	var lip := rich.head.to_global(Vector3(-.015, .073, .078))
-	var can_at_mouth := lip + sip_axis.z * .015 - can_basis.y * .055
+	var can_at_mouth := lip + sip_axis.z * .015 - can_basis.y * .060
 	var wrist_basis := can_basis * beer_mount.inverse()
 	var wrist_target := can_rest.lerp(can_at_mouth, sip) - wrist_basis * beer.position
 	pose_beer_arm(wrist_target, wrist_basis)
