@@ -6,9 +6,9 @@ Deep River is the default constructed region. The master height, shoreline, char
 
 `deep_river/regions/deep_river.json` keeps the 6,000 × 5,800 m construction envelope from `(14,500, 10,000)` to `(20,500, 15,800)`. An irregular playable polygon inside that envelope follows the requested forest, road and river outline while retaining the town, marina, residential districts, Lamure Beach, Riverbank Park, Brockhouse/golf-course area, McAnulty access, surrounding forest and broad Ottawa River boating corridors at their original metre coordinates. The coarse tile apron and full-map far-water/shoreline presentation remain as collision-backed edge support and inexpensive distant scenery; they do not make the apron playable.
 
-`deep_river_map.gd` tests coarse tile footprints before creating meshes or triangle collision. Crossing terrain tiles remain whole so the edge cannot open a collision crack. Regional forest generation additionally tests each source position, so crossing tiles do not populate forest outside the playable envelope. The existing full-map far-water plane and shoreline texture remain as inexpensive geographic context; remote destination landmarks and detailed Swisha terrain are not built.
+`deep_river_map.gd` tests coarse tile footprints before creating meshes or triangle collision. Crossing terrain tiles remain whole so the edge cannot open a collision crack. Regional forest generation additionally tests each source position, so crossing tiles do not populate forest outside the playable envelope. The existing full-map far-water plane and shoreline texture remain as inexpensive geographic context; destination detail is built only while that region is active.
 
-Two small coarse collision-backed islands remain around the existing Swisha and Chalk River landings. They are compatibility infrastructure, not destination regions. They keep existing ferry destinations, saves, buildings and regional contracts usable until true transfers exist. No regional forest or destination landmark scenery is built there.
+Separate Swisha and Chalk River Laboratories manifests define independent destination construction and containment envelopes in the same source-world metre grid. Swisha retains its detailed tailwater terrain, dam, landing and access route. Chalk River retains its landing, lookout, laboratory landmark and surrounding river/terrain. Only the local player's active region is constructed; a remote multiplayer peer can occupy another region without requiring this client to construct it.
 
 Run with `--full-world` to restore the continuous source-world construction path for rollback and matched profiling.
 
@@ -16,17 +16,17 @@ Run with `--full-world` to restore the continuous source-world construction path
 
 Walking, swimming, host-authoritative cars and the authoritative houseboat all query the same polygon. Movement attempting to leave it is rejected before an entity reaches unconstructed space. Legacy saved positions outside the polygon may move inward, compatibility landing islands remain owned, and `--full-world` bypasses containment and prompts.
 
-The two Highway 17 gateways use surveyed road coordinates: northwest `(14962.357, 12021.003)` toward Swisha and southeast `(18383, 15800)` toward Chalk River. Navigable-channel scans place the upstream river gateway at `(16068, 10000)` and downstream gateway at `(20500, 13206)`. Their trigger radii cover at least two seconds of maximum tested approach speed. Entering once displays a Yes/No prompt. No and unavailable Yes responses use an approach latch/cooldown so remaining near the trigger does not reopen it; the player retains room to turn around. Destination regions remain unavailable, so acceptance never releases the source entity group.
+The two Highway 17 gateways use surveyed road coordinates: northwest `(14962.357, 12021.003)` toward Swisha and southeast `(18383, 15800)` toward Chalk River. Navigable-channel scans place the upstream river gateway at `(16068, 10000)` and downstream gateway at `(20500, 13206)`. Their trigger radii cover at least two seconds of maximum tested approach speed. Entering once displays a Yes/No prompt. No uses an approach latch/cooldown so remaining near the trigger does not reopen it; the player retains room to turn around. Yes sends an authority-validated schema-v2 transfer, replaces the local scene with the destination region, and restores the travelling group at the destination road or landing gateway.
 
-Future gateway flow:
+Implemented gateway flow:
 
 1. Detect the complete travelling group in a baked road or navigable-channel trigger and offer Yes/No. No changes state and starts a short prompt cooldown.
 2. The multiplayer host freezes local controls and creates `WorldRegion.transfer_bundle()`: schema version, source/destination region IDs, gateway ID, persistent player IDs, vehicle/passenger state and the authoritative persistent-state revision.
-3. Load the destination and wait for collision plus its named spawn gateway. The destination validates the bundle version and acknowledges readiness.
-4. Move the vehicle, players and passengers as one authority group. Preserve existing ledger/profile data rather than copying or renaming save files.
-5. Release the source only after all peers acknowledge the destination revision. On failure, restore the source safe pose and controls; never place a player in unloaded collision.
+3. Preserve the live campaign ledger, inventory, progression, quest state and ENet session while loading destination terrain and collision.
+4. Restore the vehicle, players and nearby passengers as one authority group. Boats berth at the destination landing; cars and walkers arrive inward of the matching gateway.
+5. Persist the active region in the existing save. A later load resumes that region; full-world mode remains the rollback/debug bypass.
 
-RPC node paths and current campaign/save identifiers must remain stable. A later implementation must add host/guest tests for acceptance, cancellation, disconnect, late join, rollback and return travel before removing the compatibility islands.
+RPC node paths and current campaign/save identifiers remain stable. Host authority chooses the travelling party: individual walkers can change region independently, while an authoritative car or boat also moves the host plus its occupants so vehicle simulation remains authoritative. Automated ENet coverage exercises prompts, passenger state, independent guest region ownership, save/resume, disconnect and reconnect.
 
 ## Matched production profile
 
@@ -59,4 +59,19 @@ After merging `main` through PR #163, a warm-cache matched pair used Godot 4.7.2
 
 Full-world startup repeated existing GL shader-initialization and source-image load diagnostics but completed with exit code 0 and a valid profile. Regional mode completed without script errors. Containment itself added no constructed world nodes.
 
-The boating fixture completed but exposed an existing `fish_finder.gd` typed-array assignment error when its synthetic route activated the fish finder. This branch does not change that unrelated subsystem. Manual geographic, boundary, host/guest, save-resume and representative control playtests remain required before merge. Regionalization remains a construction/memory/scalability change, not a claim that local frame pacing is solved.
+### Completed-transfer comparison
+
+After destination construction and schema-v2 transfers were added, the same profiler was rerun on November 28, 2026 with Godot 4.7.2 Compatibility, 1280 × 720, Performance preset and VSync mode 1. This is one warm-cache desktop pair.
+
+| Metric | Full world | Deep River region | Change |
+| --- | ---: | ---: | ---: |
+| Ready time | 52.08 s | 46.49 s | -5.59 s (-10.7%) |
+| Nodes | 24,928 | 18,100 | -6,828 (-27.4%) |
+| Static RAM | 982.7 MiB | 705.3 MiB | -277.4 MiB (-28.2%) |
+| Reported VRAM | 476.3 MiB | 505.0 MiB | +28.7 MiB (+6.0%; noisy single-run counter) |
+| Draw calls / primitives / objects, median | 1,028 / 1.711 M / 1,402 | 1,024 / 1.696 M / 1,398 | effectively unchanged |
+| Frame median / p95 / p99 | 9.23 / 13.81 / 19.73 ms | 9.03 / 12.46 / 50.80 ms | median/p95 similar; regional p99 outlier |
+
+The memory, node and startup improvements remain after containment and working transfers. As expected, regionalization does not eliminate frame-time tails.
+
+The boating fixture completed but exposed an existing `fish_finder.gd` typed-array assignment error when its synthetic route activated the fish finder. This branch does not change that unrelated subsystem. Automated destination construction, one-way scene transfer, containment, save state and ENet host/guest checks pass; final visual/control feel remains for human review. Regionalization remains a construction/memory/scalability change, not a claim that local frame pacing is solved.

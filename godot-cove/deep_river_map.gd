@@ -23,6 +23,7 @@ const PublicWorks = preload("res://public_works.gd")
 const Waves = preload("res://swell.gd")
 const Wakes = preload("res://river_wakes.gd")
 const WorldRegion = preload("res://world_region.gd")
+const RegionalTravel = preload("res://regional_travel_state.gd")
 # Centre and radii of the sheltered water inside the surveyed marina breakwall.
 const MARINA_SHELTER := Vector4(18053.0, 12729.0, 41.0, 82.0)
 const WATER_TILE_SIZE := 230.0
@@ -34,7 +35,6 @@ const GRAVEL_SCAN = preload("res://deep_river/materials/gravel_road_diff_1k.jpg"
 const GRAVEL_NORMAL = preload("res://deep_river/materials/gravel_road_nor_gl_1k.jpg")
 const TILE := 44
 const PLAZA_PORTICO_TREE := Vector2(18000.5215, 13239.9229)
-const REGION_MANIFEST := "res://deep_river/regions/deep_river.json"
 var town_walkways: RoadNetwork.Walkways
 var pedestrian_entries: Array[Dictionary] = []
 var waterfront_walk := PackedVector3Array()
@@ -133,7 +133,7 @@ var region: WorldRegion
 
 
 func build(checkpoint := Callable()) -> void:
-	region = WorldRegion.load_manifest(REGION_MANIFEST)
+	region = WorldRegion.load_manifest(RegionalTravel.manifest_path())
 	meta = JSON.parse_string(FileAccess.get_file_as_string(BASE + "river.json"))
 	if riverside_enabled and not OS.get_cmdline_user_args().has("--riverside-grass-prototype"):
 		world_grass_surface = RiversideGrassSurface.new()
@@ -1001,11 +1001,11 @@ func road_at_sign(point: Vector2, half_span: float) -> Dictionary:
 
 
 func build_landmarks() -> void:
-	if region.full_world:
+	if region.full_world or region.id == "swisha":
 		Swisha.new().build(self, meta.swisha, ground_height, BASE)
 	var cement := Kit.paint(Color("#8d8b80"))
 	var lab := measured("cnl")
-	if not region.full_world:
+	if not region.full_world and region.id != "chalk_river_labs":
 		return
 	for slot: Vector3 in [Vector3(-7, 0, 1), Vector3(0, 0, -6), Vector3(9, 0, 4)]:
 		var building := lab + slot

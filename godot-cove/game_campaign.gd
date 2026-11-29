@@ -25,6 +25,7 @@ var game: Node3D
 const XP = preload("res://progression.gd")
 const ReaperQuest = preload("res://roach_reaper_quest.gd")
 const DayCycle = preload("res://river_day_cycle.gd")
+const RegionalTravel = preload("res://regional_travel_state.gd")
 
 var ledger := Ledger.new()
 var landings := Landings.new()
@@ -107,6 +108,7 @@ func setup(game_world: Node3D, new_game: bool) -> void:
 	crew.local_profile = ledger.profile_id()
 	crew.progression_secret = ledger.profile_id("user://ottawa_progression_id.txt")
 	add_child(crew)
+	RegionalTravel.restore_session(crew)
 	crew.boat = game.vessel
 	crew.requested.connect(remote_request)
 	crew.state_received.connect(sync_guest)
@@ -115,6 +117,7 @@ func setup(game_world: Node3D, new_game: bool) -> void:
 	crew.command_received.connect(receive_helm)
 	crew.result_received.connect(receive_result)
 	crew.member_left.connect(member_left)
+	crew.region_received.connect(game.perform_region_transfer)
 	crew.changed.connect(refresh_board)
 	crew.stopped.connect(clear_shared_seats)
 	add_child(landings)
@@ -1127,6 +1130,8 @@ func travel_progress(peer: int, kind: String, distance: float, maximum: float) -
 func snapshot_for(peer: int) -> Dictionary:
 	var snapshot := ledger.state.duplicate(false)
 	snapshot.erase("player_position")
+	snapshot.erase("region_id")
+	snapshot.erase("regional_vehicle")
 	snapshot.dab_pen = game.dab_pen.snapshot_for(peer)
 	var personal := progression_for(peer).duplicate(false)
 	personal.erase("events")
@@ -1251,6 +1256,9 @@ func perform(peer: int, action: String, value: Variant) -> void:
 		"travel":
 			if value is int and value >= 0 and value < Data.SITES.size():
 				travel(peer, value, place)
+		"region_travel":
+			if value is Dictionary:
+				game.authorize_region_travel(peer, value)
 		"claim":
 			if at_plot(person, place):
 				claim(peer, place)
@@ -1490,6 +1498,12 @@ func travel(peer: int, destination: int, place: int, evening_trip := false) -> b
 	var local_comes: bool = game.aboard() or local_site() == dock
 	ledger.state.cash -= fee
 	stop_captain()
+	var destination_region := "swisha" if destination == 3 else ("chalk_river_labs" if destination == 4 else "deep_river")
+	if destination_region != game.river.region.id:
+		save_berth(destination)
+		game.ferry_region_transfer(peer, destination, destination_region)
+		tell(peer, "Travelling to %s." % Data.dock_name(destination))
+		return true
 	set_moored(destination)
 	revision += 1
 	if local_comes and peer != crew.my_id():

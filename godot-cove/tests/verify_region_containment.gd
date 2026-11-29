@@ -16,7 +16,8 @@ func _init() -> void:
 		var required := 30.0 * 2.0 if gateway.mode == "road" else 10.0 * 2.0
 		check(radius >= required, "%s trigger provides turn-around distance" % gateway.id, failures)
 	var northwest := region.gateway("road_west_swisha")
-	check(northwest.status == "unavailable_destination", "destination remains unavailable", failures)
+	check(northwest.destination_region == "swisha" and northwest.has("arrival_xz"),
+		"Swisha destination is transferable", failures)
 	region.full_world = true
 	check(region.permits_motion(Vector2(14990, 12040), Vector2(1000, 1000)), "full-world motion bypass", failures)
 	check(region.gateway_near(Vector2(14962, 12021), "road").is_empty(), "full-world prompt bypass", failures)

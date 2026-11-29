@@ -100,13 +100,11 @@ func gateway(id_to_find: String) -> Dictionary:
 	return {}
 
 
-## Stable future hand-off shape. This task deliberately does not load a destination.
-## The host will author this bundle, destination readiness will be acknowledged, and
-## only then will the source region release the transferred entity group.
+## Stable regional hand-off shape authored by the multiplayer authority.
 static func transfer_bundle(region_from: String, region_to: String, gateway_id: String,
 		player_ids: Array, vehicle_state: Dictionary, persistent_revision: int) -> Dictionary:
 	return {
-		"schema_version": 1,
+		"schema_version": 2,
 		"source_region": region_from,
 		"destination_region": region_to,
 		"gateway_id": gateway_id,

@@ -16,7 +16,7 @@ func _init() -> void:
 	check(not region.owns_point(Vector2(12000, 7000)), "unowned source world excluded", failures)
 	check(region.owns_playable(Rect2(14500, 10000, 100, 100)), "crossing playable tile retained", failures)
 	check(not region.owns_playable(Rect2(2300, 3550, 350, 420)), "remote forest excluded", failures)
-	check(region.gateways.size() == 4, "four future gateways reserved", failures)
+	check(region.gateways.size() == 4, "four playable gateways loaded", failures)
 	check(region.gateway("river_upstream_swisha").destination_region == "swisha", "gateway lookup", failures)
 	check(region.playable_polygon.size() == 14, "screenshot boundary polygon loaded", failures)
 	check(region.contains_playable_point(Vector2(18104, 12665)), "marina playable", failures)
@@ -34,8 +34,12 @@ func _init() -> void:
 		"downstream channel gateway", failures)
 	var bundle := WorldRegion.transfer_bundle("deep_river", "swisha", "river_upstream_swisha",
 		[1, 7], {"kind": "houseboat", "passengers": [1, 7]}, 42)
-	check(bundle.schema_version == 1 and bundle.persistent_revision == 42, "transfer bundle version", failures)
+	check(bundle.schema_version == 2 and bundle.persistent_revision == 42, "transfer bundle version", failures)
 	check(bundle.player_ids == [1, 7], "transfer party preserved", failures)
+	for manifest in ["swisha", "chalk_river_labs"]:
+		var destination := WorldRegion.load_manifest("res://deep_river/regions/%s.json" % manifest)
+		check(destination.id == manifest, "%s destination manifest" % manifest, failures)
+		check(destination.gateways.size() >= 2, "%s return gateways" % manifest, failures)
 	if failures.is_empty():
 		print("WORLD_REGION_VERIFY PASS")
 		quit(0)

@@ -70,7 +70,7 @@ class RegionMap extends Control:
 		text(Vector2(62, 1028), "Orange dashed line: physical terrain/scenery apron", 20, Color("9a521b"))
 		detail_panel(Rect2(50, 1100, 1100, 205), "ROAD GATEWAYS", [manifest.gateways[0], manifest.gateways[1]], 1)
 		detail_panel(Rect2(50, 1330, 1100, 205), "RIVER GATEWAYS", [manifest.gateways[2], manifest.gateways[3]], 3)
-		text(Vector2(55, 1575), "Yellow marker = Yes/No travel prompt · destinations currently unavailable", 21, Color("52665b"))
+		text(Vector2(55, 1575), "Yellow marker = working Yes/No travel prompt · two-way regional loading", 21, Color("52665b"))
 
 	func dashed_rect(rect: Rect2, color: Color) -> void:
 		for x in range(int(rect.position.x), int(rect.end.x), 28):
@@ -94,7 +94,7 @@ class RegionMap extends Control:
 			text(Vector2(x + 52, y), "To %s" % destination, 25)
 			var raw: Array = gateway.position_xz
 			text(Vector2(x + 52, y + 34), "%.0f, %.0f m" % [float(raw[0]), float(raw[1])], 20, Color("52665b"))
-			text(Vector2(x + 52, y + 68), "Unavailable · safe turn-around", 19, Color("9a521b"))
+			text(Vector2(x + 52, y + 68), "Playable destination · return route", 19, Color("2f6b45"))
 
 	func place(source: Vector2, label: String, offset: Vector2) -> void:
 		var at := project(source)

@@ -13,6 +13,8 @@ class Endpoint extends Node:
 	var prompt_count := 0
 	var prompt_gateway := ""
 	var received_snapshot := false
+	var current_region := "deep_river"
+	var received_transfer := false
 
 	func configure() -> void:
 		region = WorldRegion.load_manifest(MANIFEST)
@@ -42,6 +44,14 @@ class Endpoint extends Node:
 	func show_gateway(gateway_id: String, _destination: String) -> void:
 		prompt_gateway = gateway_id
 		prompt_count += 1
+
+	@rpc("authority", "call_remote", "reliable")
+	func transfer(bundle: Dictionary) -> void:
+		if int(bundle.get("schema_version", 0)) != 2:
+			return
+		current_region = str(bundle.destination_region)
+		passengers = PackedInt32Array(bundle.player_ids)
+		received_transfer = true
 
 	@rpc("any_peer", "call_remote", "reliable")
 	func decline_gateway(gateway_id: String) -> void:
@@ -108,6 +118,12 @@ func exercise() -> void:
 	host.offer_gateway(guest_id, "road")
 	await create_timer(.15).timeout
 	check(host.prompt_count == prompts, "gateway prompt does not repeat while nearby")
+	var transfer_bundle := WorldRegion.transfer_bundle("deep_river", "chalk_river_labs",
+		"road_east_chalk_river_labs", [guest_id], {"kind":"foot"}, 17)
+	host.transfer.rpc_id(guest_id, transfer_bundle)
+	check(await until(func(): return guest.received_transfer), "guest receives authoritative regional transfer")
+	check(guest.current_region == "chalk_river_labs", "guest switches destination region")
+	check(host.current_region == "deep_river", "host need not render guest destination")
 
 	var saved := {"vehicle": [host.vehicle.x, host.vehicle.y], "passengers": Array(host.passengers)}
 	var file := FileAccess.open(SAVE, FileAccess.WRITE)
