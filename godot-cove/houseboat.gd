@@ -160,10 +160,6 @@ func helm_eye_height() -> float:
 	return 1.58
 
 
-func status_panel_mount() -> Vector3:
-	return Vector3(.54, 1.204, -.07) if skiff else Vector3(-.63, 1.66, -2.36)
-
-
 func has_bow_spotlight() -> bool:
 	return true
 
@@ -273,7 +269,6 @@ func sail(delta: float, clock: float, driving: bool, rudder: float) -> void:
 	if river_engine:
 		update_motor(delta)
 		sail_river(delta, clock)
-		helm_console.update_instruments(speed, throttle, motor.rpm, ignition == Ignition.RUN)
 		return
 	speed = move_toward(speed, throttle * top_speed, delta * (2.1 if driving else 3.6))
 	if driving:

@@ -55,10 +55,6 @@ func helm_eye_height() -> float:
 	return 1.14
 
 
-func status_panel_mount() -> Vector3:
-	return Vector3(-.51, .79, -.61)
-
-
 func board_anchor() -> Vector3:
 	return Vector3(.12, FLOOR + .06, .97)
 
