@@ -80,6 +80,44 @@ func exercise() -> void:
 	game.eye.look_at(site.to_global(site.CASHIER_POSITIONS[0] + Vector3.UP * 1.57))
 	ledger.set_wallet_cents(20000)
 	ledger.state.work_minutes = 6 * 1440 + 720.0
+	check(site.display_labels.size() == Shop.CATALOG.size(), "Every catalogue product has a physical shelf label")
+	var shelf: Array = site.DISPLAYS[1]
+	var product_at: Vector3 = shelf[0]
+	game.player.global_position = site.to_global(Vector3(.9, .04, product_at.z))
+	game.eye.look_at(site.to_global(product_at + Vector3(-.57, .10, 0)))
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_X
+	pad.pressed = true
+	game.interact_pressed = false
+	game._unhandled_input(pad)
+	check(game.interact_pressed and shop.shelf_focus() == "soil", "Controller X targets the potting-soil display")
+	check(game.campaign.local_interact() and shop.cart.get("soil", 0) == 1
+		and ledger.wallet_cents() == 20000, "Shelf selection adds one item without charging")
+	check(not shop.inventory().has("soil") or int(shop.inventory().soil) == 0, "Shelf selection cannot grant inventory")
+	await capture_frame("physical-shelf")
+	shop.clear_cart()
+	var employee: Node3D = site.employees[0]
+	site.advance(.9, game.player.global_position, true, ledger.state.work_minutes)
+	site.advance(.2, game.player.global_position, true, ledger.state.work_minutes)
+	check(employee.visible and employee.prop.visible, "Stock employee poses with a work prop")
+	game.player.global_position = site.to_global(Vector3(-.40, .04, -3.8))
+	game.eye.look_at(employee.avatar.global_position + Vector3.UP * 1.42)
+	check(shop.employee_focus() == employee and shop.hint().contains("Jamie")
+		and game.campaign.local_interact(), "Stock employee offers context-aware dialogue")
+	await capture_frame("stock-employee")
+	var stop: Vector3 = employee.global_position
+	var direction: Vector3 = (site.to_global(employee.route[1]) - stop).normalized()
+	check(not employee.path_clear(stop + direction * .2, stop + direction * .62, []),
+		"Employees yield to a person in their walking path")
+	employee.working = 0.0
+	employee.waypoint = 1
+	employee.advance(.25, game.player.global_position, true, [])
+	check(employee.global_position.distance_to(stop) > .1, "Stock employee walks the clear aisle route")
+	site.advance(.1, game.player.global_position, false, 0.0)
+	check(not employee.visible, "Employees clock out with the cashiers")
+	game.player.global_position = buyer
+	game.eye.look_at(site.to_global(site.CASHIER_POSITIONS[0] + Vector3.UP * 1.57))
 	site.advance(.25, buyer, shop.open_now(), ledger.state.work_minutes)
 	await capture_frame("cashiers")
 	var interact := InputEventKey.new()
@@ -90,8 +128,16 @@ func exercise() -> void:
 	check(game.interact_pressed, "E queues normal interaction")
 	check(game.campaign.local_interact() and shop.panel.visible and shop.status.text.begins_with("Morgan:"), "Sunday checkout opens with a greeting")
 	var timber: int = ledger.state.wood
-	shop.cart = {"can": 1, "soil": 2, "crate": 1, "wood": 1}
+	shop.cart = {"can": 1, "soil": 3, "crate": 1, "wood": 1}
 	shop.refresh()
+	var soil_row := shop.products.get_child(1)
+	var remove_buttons := soil_row.find_children("*", "Button", true, false).filter(
+		func(button: Button) -> bool: return button.text == "Remove")
+	check(remove_buttons.size() == 1, "Potting soil can be removed individually from the cart")
+	if remove_buttons.size() == 1:
+		remove_buttons[0].pressed.emit()
+	check(shop.cart.get("soil") == 2 and shop.cart.size() == 4 and shop.total() == 4400,
+		"Removing one bag keeps the other cart lines and updates the total")
 	await capture_frame("checkout")
 	shop.review()
 	check(shop.confirmation.visible, "Checkout requires confirmation")
@@ -99,6 +145,12 @@ func exercise() -> void:
 	check(ledger.wallet_cents() == 15600 and int(shop.inventory().get("soil", 0)) == 2
 		and ledger.state.wood == timber + 10 and game.backpack.gear_available(game.Backpack.WATERING_CAN), "Cart charges once and updates existing inventory and hotbar")
 	check(shop.status.text.contains("Morgan:") and site.checkout_starts[0] == ledger.state.work_minutes, "Purchase confirms and starts checkout animation")
+	check(site.register_sounds[0].max_distance == 10.0
+		and site.register_sounds[0].global_position.distance_to(site.register_sounds[1].global_position) > 1.0,
+		"Checkout sounds are anchored at separate registers")
+	check(game.local_world_sound.streets.size() == 2
+		and game.local_world_sound.forest.global_position.distance_to(site.global_position) > 150.0,
+		"Street and Pine Reach ambience have fixed world positions")
 	var resting_hand: Vector3 = site.cashiers[0].joint_positions[1]
 	shop.close()
 	site.advance(.25, buyer, true, ledger.state.work_minutes + .45)
@@ -224,6 +276,17 @@ func verify_guest(game: Node3D, buyer: Vector3) -> void:
 		guest.order.rpc_id(1, Shop.ACTION, {"soil": 1})
 		check(await until(func() -> bool: return (int(snapshots.back().warehouse_trade.inventory.get("soil", 0)) == 3
 			and responses.size() == 2 and checkout_lanes == [0])), "A guest purchase updates inventory and broadcasts the matching register animation")
+		var price := Shop.cost("soil") * 100
+		campaign.ledger.set_wallet_cents(price)
+		game.player.global_position = buyer
+		guest.order.rpc_id(1, Shop.ACTION, {"soil": 1})
+		campaign.request(Shop.ACTION, {"soil": 1})
+		check(await until(func() -> bool: return (responses.size() == 3
+			and int(snapshots.back().warehouse_trade.inventory.get("soil", 0)) == 4)),
+			"Concurrent host and guest purchases with funds for one add one bag")
+		check(campaign.ledger.wallet_cents() == 0
+			and int(campaign.ledger.state.warehouse_trade.inventory.get("soil", 0)) == 4,
+			"Concurrent checkout spends the available funds once")
 	else:
 		check(false, "ENet guest connects")
 	guest.stop()

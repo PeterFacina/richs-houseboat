@@ -188,6 +188,11 @@ func build_plaza(stone_scan: Texture2D) -> void:
 			dark if start < 56.0 else stone, true)
 		block(Vector3(x, base + roof - .27, z), Vector3(width, .55, .42), frames)
 		panel(shop[0], Vector3(x, base + 3.45, z + .22), width * .72, .88, Kit.paint(Color(shop[3])))
+		var drain_x := start + .36
+		var drain_base := grade(Vector2(drain_x, z))
+		block(Vector3(drain_x, (base + roof + drain_base) * .5, z + .29),
+			Vector3(.09, base + roof - drain_base - .14, .09), frames)
+		block(Vector3(drain_x, drain_base + .14, z + .42), Vector3(.09, .09, .34), frames)
 		for pane in 3:
 			window(Vector3(start + width * (pane + .5) / 3.0, base + 1.48, z + .07),
 				width / 3.0 - .43, 2.33, pane == 1)
