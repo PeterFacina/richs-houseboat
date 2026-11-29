@@ -411,6 +411,8 @@ func _ready() -> void:
 	add_child(spare_mower)
 	spare_mower.setup(river, public_works.at_ground(PublicWorks.PARKING[1]), PublicWorks.HEADING + PI, mower)
 	add_child(weather_fx)
+	add_child(local_world_sound)
+	local_world_sound.setup(self)
 	add_child(shannon_job)
 	shannon_job.setup(self, mower, public_works.to_global(Vector3(PublicWorks.SHANNON.x, public_works.office_floor, PublicWorks.SHANNON.y)),
 		PublicWorks.HEADING, public_works.monitor_focus)
@@ -1057,8 +1059,10 @@ func _physics_process(delta: float) -> void:
 	update_tennis(delta, has_input and get_window().has_focus())
 	camera_motion.update(eye, player, delta, camera_mode(),
 		ground_motion.length() if grounded_motion else 0.0, sprint_blend, crouch_camera_blend)
-	river.hardware.advance(delta, player.global_position, hardware_shop.open_now(), campaign.ledger.state.work_minutes)
+	river.hardware.advance(delta, player.global_position, hardware_shop.open_now(),
+		campaign.ledger.state.work_minutes, campaign.crew.avatars.values())
 	hardware_shop.advance()
+	local_world_sound.update_ambience(delta, campaign.ledger.state.work_minutes)
 	update_hud()
 	if not tennis.active:
 		campaign.mark_world()
@@ -1360,6 +1364,7 @@ func walk_on_ground(delta: float, walk: Vector3, jump_pressed: bool) -> void:
 		ground_motion = (velocity - player.get_platform_velocity()).slide(Vector3.UP)
 	else:
 		sprint_blend = 0.0
+	local_world_sound.advance_step(ground_motion.length() * delta, grounded_motion, crouched)
 	update_stance_camera(delta, maxf(0.0, before.y - player.global_position.y))
 
 
@@ -2287,6 +2292,7 @@ func render_fishing(delta: float, lift: bool) -> void:
 
 
 var weather := preload("res://river_weather.gd").new()
+var local_world_sound := preload("res://local_world_sound.gd").new()
 var weather_fx := preload("res://river_weather_fx.gd").new()
 var standing_idle := preload("res://character_idle.gd").new()
 

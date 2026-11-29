@@ -26,9 +26,11 @@ The local camera hears the closest mapped riverbank through one reusable spatial
 
 Wind and rain levels follow the synchronized weather sample. The recorded wind bed fades to silence at calm wind levels. Heavy rain blends into a separate bed as precipitation grows. Recent host lightning events trigger one spatial thunder sound with a delay based on each camera's distance from the strike. Late-join snapshots establish the event counter without playing old strikes. Roof checks, vehicle occupancy, and houseboat cabin detection reduce and low-pass outdoor water and weather. Rain under cover uses its own quieter bed. A Master limiter caps combined peaks at -1 dBFS.
 
+Home Hardware uses fixed door, scanner, terminal and ventilation emitters. The store ventilation fades at the entrance. Pine Reach birds and two Deep River street beds use fixed emitters on the Ambience bus, with gains that follow time, precipitation and shelter. On-foot sounds use the Footsteps bus and distinguish road or store flooring, the lumber yard, ground and the boat deck.
+
 ## Settings and developer controls
 
-Pause **Settings** saves camera smoothing, head bob, weather effects, rain particles, reflection quality, fog quality, and water detail per machine. Each control ranges from zero to one. The same menu saves Master, Water, Weather, Ambience, Vehicles, NPC voices, Footsteps, Music, and UI levels on the local PC. Water and Weather volumes are independent of the graphics settings. Footsteps, Music, and UI buses are available for future sound sources.
+Pause **Settings** saves camera smoothing, head bob, weather effects, rain particles, reflection quality, fog quality, and water detail per machine. Each control ranges from zero to one. The same menu saves Master, Water, Weather, Ambience, Vehicles, NPC voices, Footsteps, Music, and UI levels on the local PC. Water and Weather volumes are independent of the graphics settings. Music and UI buses are available for future sound sources.
 
 In a Godot debug build, the solo player or crew host can open **F2 → Environment and camera** to force a preset, set intensity and wind, advance the clock, trigger lightning, preview a Big Rich idle, toggle camera motion, or display the active reticle category.
 

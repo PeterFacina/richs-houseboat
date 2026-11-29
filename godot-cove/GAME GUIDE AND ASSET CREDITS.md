@@ -113,3 +113,9 @@ Open the chart with **Tab** and choose the entire river or an 18 × 18 km Deep R
 At the McAnulty helipad, **E** boards the four-seat survey helicopter. The first rider pilots with **WASD**, turns with **Q/Z**, and climbs or descends with **Space/Ctrl**. Land and slow down before using **E** to exit. Use **Esc > Unstuck** for emergency recovery. The helicopter model, rotor sound, TV tone, and 20 flush sounds are original procedural assets.
 
 Use **F4** or **Esc > Settings > Graphics quality / distance** to choose Performance, Balanced, or Scenic. The presets vary scenery and shadows, water detail, and 2×/4×/8× MSAA.
+
+### Local ambience and shop sounds
+
+- Pine Reach uses a mono excerpt from [Clark's Tower Ambience 1 RX.wav](https://freesound.org/people/greysound/sounds/547923/) by greysound under CC0 1.0. It was resampled and crossfaded at the loop boundary.
+- The downtown and Champlain Street beds use the mono Ogg preview of [Quiet Neighborhood Ambience](https://freesound.org/people/ahriik/sounds/481964/) by ahriik under CC0 1.0.
+- Store chime, scanner, payment tone, ventilation and four footstep textures are original synthesized mono recordings.

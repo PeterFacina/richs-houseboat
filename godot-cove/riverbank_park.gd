@@ -167,6 +167,22 @@ func build(parent: Node3D, survey: PackedFloat32Array, marina: Marina, pines: Pi
 		var seat := Beach.build_bench(park, on_land(pair(layout.seats[index])), timber)
 		seat.name = "RiverbankBench%d" % (index + 1)
 		seat.rotation.y = -.66 if index < 4 else -.16
+	# Place paired bins off the walking surface at the end of existing benches.
+	var bin_finish := Kit.paint(Color("#3d4a43"), .68, .12)
+	var bin_lid := Kit.paint(Color("#25302b"), .57, .18)
+	for index in [0, 3, 5]:
+		if index >= layout.seats.size():
+			continue
+		var seat_at := pair(layout.seats[index])
+		for side in [-1.0, 1.0]:
+			var at := seat_at + Vector2(1.64 * side, -.34)
+			if near_trail(at, 1.0) or clearance.call(Vector3(at.x, 0.0, at.y)) > .0:
+				continue
+			var foot := on_land(at)
+			Kit.box_at(park, foot + Vector3.UP * .37, Vector3(.43, .74, .43), bin_finish)
+			Kit.box_at(park, foot + Vector3.UP * .78, Vector3(.48, .09, .48), bin_lid)
+			Kit.box_at(park, foot + Vector3(0, .67, -.22), Vector3(.24, .10, .019), bin_lid)
+			break
 	build_river_walk(park, stone_scan, parent.concrete_scan)
 	# Keep the promenade and lookout routes on the finished park paths.
 	for index in [0, 1, 2, 3]:

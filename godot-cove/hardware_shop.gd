@@ -54,6 +54,9 @@ static func cost(id: String) -> int:
 
 func setup(world: Node) -> void:
 	game = world
+	var site: Node3D = game.river.hardware
+	for id: String in site.display_labels:
+		site.display_labels[id].text = "%s  $%d" % [product_name(id), cost(id)]
 	game.campaign.crew.hardware_checked_out.connect(play_checkout)
 	layer = 10
 	add_child(panel)
@@ -167,12 +170,22 @@ func rebuild_products() -> void:
 func add_items(id: String, quantity: SpinBox) -> void:
 	if pending:
 		return
+	if not add_quantity(id, int(quantity.value)):
+		status.text = "That item is already at its limit."
+	else:
+		status.text = ""
+	refresh()
+
+
+func add_quantity(id: String, quantity: int) -> bool:
+	if pending:
+		return false
 	var limit := quantity_limit(id)
 	var current := int(cart.get(id, 0))
-	if current < limit:
-		cart[id] = mini(limit, current + int(quantity.value))
-	status.text = "That item is already at its limit." if current >= limit else ""
-	refresh()
+	if current >= limit:
+		return false
+	cart[id] = mini(limit, current + quantity)
+	return true
 
 
 func remove_items(id: String, quantity: SpinBox) -> void:
@@ -267,13 +280,69 @@ func play_checkout(lane: int, minute: float) -> void:
 	game.river.hardware.play_checkout(lane, minute)
 
 
+func shelf_focus() -> String:
+	if not game.hands_available():
+		return ""
+	var site: Node3D = game.river.hardware
+	var eye: Camera3D = game.eye
+	var local: Vector3 = site.to_local(eye.global_position)
+	if absf(local.x) > 5.0 or local.z < -8.0 or local.z > 14.0 or local.y > 3.0 or local.y < 0.0:
+		return ""
+	var best := .91
+	var focused_id := ""
+	for entry: Array in Site.DISPLAYS:
+		var center: Vector3 = entry[0]
+		var face: int = entry[1]
+		if (local.x - center.x) * face < .55:
+			continue
+		var point: Vector3 = site.to_global(center + Vector3(face * .57, .10, 0.0))
+		var dot := eye.global_position.direction_to(point).dot(-eye.global_basis.z)
+		if dot > best and game.campaign.aiming(point, 2.35, .91):
+			best = dot
+			focused_id = entry[2]
+	return focused_id
+
+
+func employee_focus() -> Node3D:
+	if not game.hands_available() or not open_now():
+		return null
+	for employee: Node3D in game.river.hardware.employees:
+		if employee.visible and game.campaign.aiming(employee.avatar.global_position + Vector3.UP * 1.42, 2.4, .91):
+			return employee
+	return null
+
+
 func hint() -> String:
+	var id := shelf_focus()
+	if not id.is_empty():
+		if not open_now():
+			return "Home Hardware is closed"
+		return "%s  Add %s ($%d)  ·  %d in cart" % [
+			game.properties.interact_key(), product_name(id), cost(id), cart.get(id, 0)]
+	var employee := employee_focus()
+	if employee != null:
+		return "%s  Talk to %s" % [game.properties.interact_key(), employee.display_name]
 	if not focused():
 		return ""
 	return "%s  Shop with %s" % [game.properties.interact_key(), cashier_name(game.player.global_position)] if open_now() else "Home Hardware is closed"
 
 
 func interact() -> bool:
+	var id := shelf_focus()
+	if not id.is_empty():
+		if not open_now():
+			report("Closed. " + Site.HOURS + ".")
+		elif pending:
+			game.notify_angling("Waiting for checkout.", 2.0)
+		elif add_quantity(id, 1):
+			game.notify_angling("%s added · %d in cart" % [product_name(id), cart[id]], 2.0)
+		else:
+			game.notify_angling("That item is already at its limit.", 2.0)
+		return true
+	var employee := employee_focus()
+	if employee != null:
+		game.notify_angling("%s: %s" % [employee.display_name, employee.dialogue], 5.0)
+		return true
 	if not focused():
 		return false
 	if not open_now():

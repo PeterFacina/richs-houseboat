@@ -340,8 +340,21 @@ func update_limbs(animation: Dictionary, vessel: Node3D, stage: int, clock: floa
 		elif action == "fish":
 			hand = Vector3(side * .17, 1.02, -.42)
 		elif action == "checkout":
-			hand = hand.lerp(Vector3(side * .23, 1.18 + sin(clock * 16.0) * .035, -.49), grab * (1.0 if side > 0.0 else .55))
+			var scan: float = animation.get("scan", 0.0)
+			var payment: float = animation.get("payment", 0.0)
+			var terminal := Vector3(side * .23 + .22 * scan, 1.16 + .11 * payment, -.49 - .09 * payment)
+			hand = hand.lerp(terminal, grab * (1.0 if side > 0.0 else .55))
 			grab = 0.0 if side > 0.0 else grab
+		elif action == "store_work":
+			var work_phase: float = animation.get("work_phase", 0.0)
+			match String(animation.get("work_role", "")):
+				"stock":
+					hand = hand.lerp(Vector3(side * .19, 1.09 + .26 * work_phase, -.31 - .19 * work_phase), grab)
+				"sweep":
+					hand = hand.lerp(Vector3(.18 + .24 * work_phase, 1.02 + side * .19, -.37), grab)
+				"yard":
+					hand = hand.lerp(Vector3(side * .27, 1.01 + .18 * work_phase, -.34), grab)
+			grab = 0.0
 		elif action == "lamp":
 			hand = Vector3(side * .14, 1.14, -.40)
 		hand += Vector3(.04 * side, .065, -.13) * grab

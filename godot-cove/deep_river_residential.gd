@@ -308,6 +308,12 @@ func entry_details(face: Transform3D, x: float, opening: float, floor: float, wi
 	var hardware := Color("#64635c")
 	if seed % 3 == 0:
 		face_piece(face, x - .173, floor + opening * .47, .346, .051, hardware, .072)
+	if seed % 4 == 0 and floor + opening + .40 < height:
+		# A porch fixture shares the residential trim batch and needs no extra light.
+		var lamp_y := floor + opening + .24
+		block(frames, face, Vector3(x, lamp_y, .06), Vector3(.24, .17, .12), hardware)
+		block(frames, face, Vector3(x, lamp_y - .02, .128), Vector3(.173, .085, .018), Color("#ead9ad"))
+		block(frames, face, Vector3(x, lamp_y + .083, .093), Vector3(.267, .035, .19), hardware)
 	var at := clampf(x - handed * 1.13, .29, width - .29)
 	if seed % 3 != 1:
 		block(frames, face, Vector3(at, floor + .97, .079), Vector3(.232, .252, .126), hardware)
