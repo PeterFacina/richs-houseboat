@@ -14,7 +14,6 @@ var black := SceneKit.paint(Color("#181c1b"), .34, .25)
 var trim := SceneKit.paint(Color("#172320"), .64)
 var aluminum := SceneKit.paint(Color("#c5ccca"), .35, .57)
 var gold := SceneKit.paint(Color("#bb9451"), .41, .34)
-var dash_screen := SceneKit.paint(Color("#152622"), .58)
 var princecraft_model: Node3D
 var model_pivots: Dictionary = {}
 var model_pivot_rest: Dictionary = {}
@@ -264,7 +263,6 @@ func build_controls() -> void:
 	console.metal = aluminum
 	console.accent = gold
 	console.grip = black
-	console.screen = dash_screen
 	mount_controls(console, Transform3D(Basis(Vector3.RIGHT, -.43), Vector3(.49, .942, -.535)),
 		Transform3D(Basis.IDENTITY, Vector3(.865, .552, -.103)))
 	helm_wheel = model_pivots.get(STEERING_WHEEL_PIVOT)
