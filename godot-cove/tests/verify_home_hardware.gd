@@ -90,8 +90,16 @@ func exercise() -> void:
 	check(game.interact_pressed, "E queues normal interaction")
 	check(game.campaign.local_interact() and shop.panel.visible and shop.status.text.begins_with("Morgan:"), "Sunday checkout opens with a greeting")
 	var timber: int = ledger.state.wood
-	shop.cart = {"can": 1, "soil": 2, "crate": 1, "wood": 1}
+	shop.cart = {"can": 1, "soil": 3, "crate": 1, "wood": 1}
 	shop.refresh()
+	var soil_row := shop.products.get_child(1)
+	var remove_buttons := soil_row.find_children("*", "Button", true, false).filter(
+		func(button: Button) -> bool: return button.text == "Remove")
+	check(remove_buttons.size() == 1, "Potting soil can be removed individually from the cart")
+	if remove_buttons.size() == 1:
+		remove_buttons[0].pressed.emit()
+	check(shop.cart.get("soil") == 2 and shop.cart.size() == 4 and shop.total() == 4400,
+		"Removing one bag keeps the other cart lines and updates the total")
 	await capture_frame("checkout")
 	shop.review()
 	check(shop.confirmation.visible, "Checkout requires confirmation")

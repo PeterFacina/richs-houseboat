@@ -25,6 +25,9 @@ var category: OptionButton
 var summary: Label
 var status: Label
 var checkout: Button
+var reset: Button
+var add_buttons := {}
+var remove_buttons := {}
 var confirmation := ConfirmationDialog.new()
 var cart := {}
 var pending := false
@@ -103,8 +106,8 @@ func setup(world: Node) -> void:
 	summary.custom_minimum_size.x = 205
 	summary.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	aside.add_child(summary)
-	var reset := ThemeKit.button("Clear cart")
-	reset.pressed.connect(func(): cart.clear(); refresh())
+	reset = ThemeKit.button("Clear cart")
+	reset.pressed.connect(clear_cart)
 	aside.add_child(reset)
 	checkout = ThemeKit.button("Review purchase", &"MainAction")
 	checkout.pressed.connect(review)
@@ -120,6 +123,8 @@ func setup(world: Node) -> void:
 
 
 func rebuild_products() -> void:
+	add_buttons.clear()
+	remove_buttons.clear()
 	for item in products.get_children():
 		products.remove_child(item)
 		item.queue_free()
@@ -145,17 +150,48 @@ func rebuild_products() -> void:
 		quantity.max_value = minf(20.0, CATALOG[id][2])
 		quantity.custom_minimum_size.x = 63
 		row.add_child(quantity)
-		var add := ThemeKit.button("Add")
+		var actions := VBoxContainer.new()
+		row.add_child(actions)
+		var add := ThemeKit.button("Add", &"Button", "", 32)
 		add.pressed.connect(add_items.bind(id, quantity))
-		row.add_child(add)
+		actions.add_child(add)
+		add_buttons[id] = add
+		var remove := ThemeKit.button("Remove", &"Button", "", 32)
+		remove.tooltip_text = "Remove the selected quantity from your cart."
+		remove.pressed.connect(remove_items.bind(id, quantity))
+		actions.add_child(remove)
+		remove_buttons[id] = remove
+	refresh()
 
 
 func add_items(id: String, quantity: SpinBox) -> void:
+	if pending:
+		return
 	var limit := quantity_limit(id)
-	var amount := mini(limit, int(cart.get(id, 0)) + int(quantity.value))
-	if amount > 0:
-		cart[id] = amount
-	status.text = "That item is already at its limit." if limit == 0 else ""
+	var current := int(cart.get(id, 0))
+	if current < limit:
+		cart[id] = mini(limit, current + int(quantity.value))
+	status.text = "That item is already at its limit." if current >= limit else ""
+	refresh()
+
+
+func remove_items(id: String, quantity: SpinBox) -> void:
+	if pending or not cart.has(id):
+		return
+	var remaining := int(cart[id]) - int(quantity.value)
+	if remaining > 0:
+		cart[id] = remaining
+	else:
+		cart.erase(id)
+	status.text = ""
+	refresh()
+
+
+func clear_cart() -> void:
+	if pending:
+		return
+	cart.clear()
+	status.text = ""
 	refresh()
 
 
@@ -187,6 +223,10 @@ func refresh() -> void:
 	summary.text = "\n".join(lines) + "\n\nTotal  $%.2f\nAvailable  $%.2f" % [total() / 100.0, wallet / 100.0]
 	displayed_wallet = wallet
 	displayed_open = open_now()
+	for id: String in add_buttons:
+		add_buttons[id].disabled = pending
+		remove_buttons[id].disabled = pending or not cart.has(id)
+	reset.disabled = pending or cart.is_empty()
 	checkout.disabled = pending or cart.is_empty() or total() > wallet or not displayed_open
 
 
@@ -245,7 +285,6 @@ func interact() -> bool:
 	status.text = "%s: Hi there! What can I get for you?" % cashier_name(game.player.global_position)
 	panel.show()
 	rebuild_products()
-	refresh()
 	category.grab_focus()
 	return true
 
