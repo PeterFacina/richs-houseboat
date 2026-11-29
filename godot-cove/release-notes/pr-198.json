@@ -1,0 +1,7 @@
+{
+  "pr": 198,
+  "player_facing": true,
+  "bullets": [
+    "Fixed an asset import error for Big Rich while preserving his appearance and animations."
+  ]
+}
