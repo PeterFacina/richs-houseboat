@@ -1,0 +1,9 @@
+{
+  "pr": 187,
+  "player_facing": true,
+  "bullets": [
+    "Jump while crouching to tuck your feet and clear slightly higher ledges.",
+    "Hold F1 to see the controls for your current activity.",
+    "Use left click or R to fish and F or X to toggle mower blades."
+  ]
+}
