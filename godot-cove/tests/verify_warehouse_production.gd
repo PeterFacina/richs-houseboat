@@ -35,9 +35,14 @@ func aim_at_planter(game: Node3D, feet: Vector3, target: Vector3) -> void:
 
 
 func use_planter(game: Node3D) -> void:
-	await create_timer(1.0).timeout
+	await wait_for_action(game.properties, game.campaign.crew.my_id())
 	game.properties.update_tool_view(1.0)
 	check(game.campaign.local_interact() and not game.properties.panel.visible, "Interacts without opening Build Mode")
+
+
+func wait_for_action(build: Node, peer: int) -> void:
+	while Time.get_ticks_msec() < int(build.action_cooldowns.get(peer, 0)):
+		await process_frame
 
 
 func exercise() -> void:
@@ -343,11 +348,11 @@ func exercise_network(game: Node3D, site: Node3D, watering_pose: Dictionary) -> 
 	check(await until(func() -> bool:
 		return snapshots.back().properties[site.property_id].items["2,2"].has("plant") and effects.has("plant")),
 		"Guest planting replicates the checkpoint and the interaction effect")
-	await create_timer(1.0).timeout
+	await wait_for_action(game.properties, guest.my_id())
 	guest.order.rpc_id(1, game.properties.ACTION, ["", "equip_tool", "can"])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_water", "2,2"])
 	check(await until(func() -> bool: return effects.has("water")), "Guest watering is accepted")
-	await create_timer(1.0).timeout
+	await wait_for_action(game.properties, guest.my_id())
 	guest.order.rpc_id(1, game.properties.ACTION, ["", "equip_tool", "feed"])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_feed", "2,2"])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_feed", "2,2"])
