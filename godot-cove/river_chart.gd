@@ -36,6 +36,8 @@ var pins: Control
 var pulse: PinPulse
 var pulse_tween: Tween
 var boat_marker: Label
+var meetup_pin: Label
+var meetup_point := Vector3.INF
 var scale_bar: Control
 var scale_frame: PanelContainer
 var destinations: VBoxContainer
@@ -354,6 +356,32 @@ func set_highway(streets: Array) -> void:
 	layout_map()
 
 
+func set_meetup_pin(point: Vector3, resident: String) -> void:
+	if not is_instance_valid(meetup_pin):
+		if not point.is_finite():
+			return
+		meetup_pin = MenuTheme.text("", 13, MenuTheme.NAVY, true)
+		meetup_pin.add_theme_stylebox_override("normal", MenuTheme.box(MenuTheme.PAPER, Color("#437a64"), 6, 5))
+		meetup_pin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pins.add_child(meetup_pin)
+	var caption := "◆  %s meetup" % resident
+	if meetup_point == point and meetup_pin.text == caption:
+		return
+	meetup_point = point
+	meetup_pin.text = caption
+	position_meetup_pin()
+
+
+func position_meetup_pin() -> void:
+	if not is_instance_valid(meetup_pin):
+		return
+	meetup_pin.visible = meetup_point.is_finite() and bounds.has_point(Vector2(meetup_point.x, meetup_point.z))
+	if meetup_pin.visible:
+		meetup_pin.reset_size()
+		meetup_pin.position = (map_point(meetup_point) + Vector2(6, -24)).clamp(
+			Vector2.ZERO, (map.size - meetup_pin.size).max(Vector2.ZERO))
+
+
 func layout_map() -> void:
 	if scale_bar == null:
 		return
@@ -371,6 +399,7 @@ func layout_map() -> void:
 		var anchor := Vector2(17030, 13565)
 		highway_label.visible = bounds.has_point(anchor)
 		highway_label.position = map_point(Vector3(anchor.x, 0, anchor.y)) + Vector2(-54, 13)
+	position_meetup_pin()
 	map_resized.emit()
 
 

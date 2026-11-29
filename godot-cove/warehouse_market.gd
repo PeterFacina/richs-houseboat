@@ -84,6 +84,9 @@ func interact() -> bool:
 	add_button("Leave", close)
 	panel.show()
 	game.campaign.request(ACTION, ["talk", index])
+	var meetup: Dictionary = game.resident_messages.own_meetup()
+	if int(meetup.get("index", -1)) == index and customer_feet(index, not game.campaign.crew.is_guest()).distance_to(game.resident_messages.point(meetup)) <= 2.0:
+		open_offer()
 	return true
 
 
@@ -150,6 +153,10 @@ func open_offer() -> void:
 		if int(data.inventory.get(Production.unit_key("pack", i), 0)) > 0:
 			grade.select(i)
 			break
+	var meetup: Dictionary = game.resident_messages.own_meetup()
+	if int(meetup.get("index", -1)) == customer_index:
+		grade.select(int(meetup.grade))
+		quantity.set_value_no_signal(int(meetup.quantity))
 	grade.item_selected.connect(func(_index: int): refresh_offer(true))
 	quantity.value_changed.connect(func(_value: float): refresh_offer())
 	asking.value_changed.connect(func(_value: float): refresh_offer())
@@ -179,10 +186,11 @@ func refresh_offer(reset_price := false) -> void:
 	quote_revision = int(profile.get("revision", 0))
 	quote_serial = int(data.serial)
 	if reset_price:
-		asking.set_value_no_signal(proposal.price)
+		asking.set_value_no_signal(maxi(1, mini(int(proposal.price), floori(float(proposal.budget) / quantity.value))))
 	var available := int(data.inventory.get(Production.unit_key("pack", grade.selected), 0))
 	var order: Dictionary = profile.get("order", {})
-	var delivery := order_matches(order, grade.selected, int(quantity.value), now())
+	var meetup: Dictionary = game.resident_messages.own_meetup()
+	var delivery := order_matches(order, grade.selected, int(quantity.value), now()) or (int(meetup.get("index", -1)) == customer_index and int(meetup.grade) == grade.selected and int(meetup.quantity) == int(quantity.value))
 	var limit := int(proposal.price) + (2 if delivery else 0)
 	summary.text = "%d packaged available  ·  %d wanted\nOffer up to $%d each  ·  $%d budget" % [
 		available, proposal.limit, limit, proposal.budget]
@@ -220,6 +228,7 @@ func conversation(peer: int, index: int, begin: bool) -> void:
 	if resident.conversation_until <= tick or resident.conversation_peer == peer:
 		resident.conversation_peer = peer
 		resident.conversation_until = tick + 25000
+	game.resident_messages.discover(peer, index)
 
 
 func perform(peer: int, payload: Variant) -> void:
@@ -237,7 +246,7 @@ func perform(peer: int, payload: Variant) -> void:
 	var profile := Production.customer(data, id).duplicate(true)
 	if payload[0] == "accept" and payload.size() == 3 and payload[2] is int:
 		var order: Dictionary = profile.get("order", {})
-		if int(order.get("id", -1)) != payload[2] or bool(order.get("accepted", false)) \
+		if not game.resident_messages.active().is_empty() or int(order.get("id", -1)) != payload[2] or bool(order.get("accepted", false)) \
 				or now() > float(order.get("deadline", 0.0)):
 			game.campaign.tell(peer, "This delivery offer is no longer open.", RESULT)
 			return
@@ -263,11 +272,16 @@ func perform(peer: int, payload: Variant) -> void:
 	var price: int = payload[4]
 	if product < 0 or product >= Production.GRADES.size() or count < 1 or count > 4 or price < 1 or price > 40:
 		return
+	if not game.resident_messages.sale_allowed(peer, index, product, count):
+		game.campaign.tell(peer, "Complete the agreed sale at the meetup location.", RESULT)
+		return
 	var clock := now()
 	var offer := Production.offer(index, product, clock, profile, game.campaign.skill_effect(peer, "local_trader"))
 	var stock_key := Production.unit_key("pack", product)
 	var order: Dictionary = profile.get("order", {})
-	var delivery := order_matches(order, product, count, clock)
+	var meetup: Dictionary = game.resident_messages.active()
+	var meetup_sale := int(meetup.get("index", -1)) == index
+	var delivery := meetup_sale or order_matches(order, product, count, clock)
 	var maximum := int(offer.price) + (2 if delivery else 0)
 	var total := price * count
 	if payload[5] != offer.day or payload[6] != int(profile.get("revision", 0)) or payload[7] != int(data.serial) \
@@ -291,7 +305,9 @@ func perform(peer: int, payload: Variant) -> void:
 	if history.size() > 6:
 		history.pop_back()
 	profile.history = history
-	if delivery:
+	if meetup_sale:
+		game.resident_messages.finish("completed")
+	elif delivery:
 		profile.erase("order")
 	elif (order.is_empty() or clock > float(order.deadline)) and profile.sales % 2 == 0 and profile.satisfaction >= 40:
 		profile.order = {"id": int(data.serial), "grade": index % Production.GRADES.size(),

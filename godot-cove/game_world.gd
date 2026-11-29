@@ -96,6 +96,7 @@ var fish_guide: Guide
 var cabin: Cabin
 var trophy: Trophy
 var properties := preload("res://property_management.gd").new()
+var resident_messages := preload("res://resident_messages.gd").new()
 var warehouse_market := preload("res://warehouse_market.tscn").instantiate()
 var skill_screen := preload("res://progression_screen.tscn").instantiate()
 var campaign: Campaign
@@ -361,6 +362,7 @@ func _ready() -> void:
 	properties.setup(self)
 	add_child(warehouse_market)
 	warehouse_market.setup(self)
+	resident_messages.setup(self)
 	for site: Node3D in river.property_sites:
 		properties.register_site(site)
 	if not multiplayer_trip:
@@ -1050,6 +1052,7 @@ func tick_residents(delta: float) -> void:
 					peers.append(pose)
 	town_residents.tick(delta, eye, peers,
 		not crew.is_guest(), campaign.remote_pedestrians)
+	resident_messages.tick()
 
 
 func control_context() -> Backpack.ControlContext:
@@ -2905,11 +2908,19 @@ func update_hud() -> void:
 		var fuel_hint: String = campaign.marina_fuel.hint()
 		if not fuel_hint.is_empty():
 			instruction.text = fuel_hint
-	backpack.waypoint.visible = target_index >= 0 and not piloting
+	var meetup := resident_messages.own_meetup()
+	backpack.waypoint.visible = (target_index >= 0 or not meetup.is_empty()) and not piloting
 	if backpack.waypoint.visible:
-		var target: Vector3 = river.point(target_index)
+		var target: Vector3
+		var destination: String
+		if meetup.is_empty():
+			target = river.point(target_index)
+			destination = river.meta.places[target_index].name
+		else:
+			target = resident_messages.point(meetup)
+			destination = "%s meetup · %s" % [TownResidents.NAMES[int(meetup.index)], meetup.place]
 		var distance := at.distance_to(target)
-		var waypoint_text := "%s  ·  %.1f km" % [river.meta.places[target_index].name, distance / 1000.0]
+		var waypoint_text := "%s  ·  %.1f km" % [destination, distance / 1000.0] if meetup.is_empty() else "%s  ·  %d m" % [destination, roundi(distance)]
 		backpack.waypoint.text = waypoint_text
 		if not eye.is_position_behind(target + Vector3.UP * 1.5):
 			var projected := eye.unproject_position(target + Vector3.UP * 1.5)

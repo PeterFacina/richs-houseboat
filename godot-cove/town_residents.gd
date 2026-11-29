@@ -60,6 +60,8 @@ class Resident:
 	var pace := 1.15
 	var speed := 0.0
 	var wait := 0.0
+	var meetup_node := -1
+	var meetup_waiting := false
 	var conversation_peer := 0
 	var conversation_until := 0
 	var blocked_for := 0.0
@@ -212,7 +214,41 @@ func is_near_player(at: Vector3, eye: Vector3, peers: Array[Dictionary]) -> bool
 	return false
 
 
+func assign_meetup(index: int, stop: String) -> void:
+	if not initialized or index < 0 or index >= residents.size():
+		return
+	var resident := residents[index]
+	for node: int in named_stops:
+		if named_stops[node] != stop or resident.meetup_node == node or resident.node < 0:
+			continue
+		if routes.components[node] != routes.components[resident.node]:
+			continue
+		reset_journey(resident)
+		resident.wait = 0
+		resident.conversation_until = 0
+		resident.meetup_node = node
+		resident.meetup_waiting = resident.node == node and resident.feet.distance_to(routes.points[node]) < .25
+		resident.retreating = resident.feet.distance_to(routes.points[resident.node]) > .25
+		return
+
+
+func clear_meetup(index: int) -> void:
+	if index < 0 or index >= residents.size():
+		return
+	var resident := residents[index]
+	resident.meetup_node = -1
+	resident.meetup_waiting = false
+	resident.wait = 0
+	resident.conversation_until = 0
+	reset_journey(resident)
+	if resident.node >= 0:
+		resident.retreating = resident.feet.distance_to(routes.points[resident.node]) > .25
+
+
 func simulate(resident: Resident, delta: float, space: PhysicsDirectSpaceState3D, can_plan := true) -> void:
+	if resident.meetup_waiting:
+		resident.movement = Vector3.ZERO
+		return
 	if resident.conversation_until > Time.get_ticks_msec():
 		resident.movement = Vector3.ZERO
 		return
@@ -268,6 +304,11 @@ func simulate(resident: Resident, delta: float, space: PhysicsDirectSpaceState3D
 
 func plan(resident: Resident) -> bool:
 	resident.planned_count += 1
+	if resident.meetup_node >= 0:
+		resident.destination = resident.meetup_node
+		if resident.node == resident.meetup_node:
+			resident.meetup_waiting = true
+			return false
 	if resident.destination >= 0:
 		resident.path = routes.graph.get_id_path(resident.node, resident.destination)
 	else:
@@ -352,6 +393,8 @@ func record_motion(resident: Resident, before: Vector3, delta: float) -> void:
 
 
 func arrive(resident: Resident) -> void:
+	if resident.meetup_node >= 0 and resident.node == resident.meetup_node:
+		resident.meetup_waiting = true
 	resident.arrivals.append({"node": resident.destination,
 		"distance": resident.travelled, "interrupted": resident.interrupted})
 	if resident.arrivals.size() > 64:

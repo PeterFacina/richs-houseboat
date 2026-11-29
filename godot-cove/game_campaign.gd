@@ -1068,6 +1068,7 @@ func receive_result(text: String, at_site: int, to_boat: bool) -> void:
 
 
 func changed(persist := true) -> void:
+	game.phone.sync_resident_phone()
 	houseboat.set_modern_design(ledger.state.get("modern_houseboat", false))
 	story.sync_world()
 	if houseboat.restoration_model != null:
@@ -1137,6 +1138,10 @@ func snapshot_for(peer: int) -> Dictionary:
 	snapshot.erase("region_id")
 	snapshot.erase("regional_vehicle")
 	snapshot.dab_pen = game.dab_pen.snapshot_for(peer)
+	var meetup: Dictionary = snapshot.get("resident_meetup", {}).duplicate()
+	meetup.mine = meetup.get("owner", "") == profile_key(peer) and not meetup.is_empty()
+	meetup.erase("owner")
+	snapshot.resident_meetup = meetup if meetup.has("index") else {}
 	var personal := progression_for(peer).duplicate(false)
 	personal.erase("events")
 	snapshot.progression = {"self": personal}
@@ -1170,6 +1175,9 @@ func add_test_cash() -> void:
 
 
 func perform(peer: int, action: String, value: Variant) -> void:
+	if action == game.resident_messages.ACTION:
+		game.resident_messages.perform(peer, value)
+		return
 	if action == game.warehouse_market.ACTION:
 		game.warehouse_market.perform(peer, value)
 		return
@@ -2018,6 +2026,7 @@ func sync_guest(data: Dictionary, new_dock: int, new_captain: int, change: int) 
 		data.dab_pen = {}
 	var previous_trade: Dictionary = ledger.state.get("warehouse_trade", {})
 	ledger.state = data
+	game.phone.sync_resident_phone()
 	if previous_trade != data.warehouse_trade:
 		game.phone.refresh_customer_orders()
 	story.normalize()

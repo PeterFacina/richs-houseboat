@@ -227,6 +227,13 @@ func exercise_network(game: Node3D, site: Node3D) -> void:
 	check(not market.market().customers.has("tyler"), "Host rejects a remote sale without proximity")
 	guest.pose.rpc_id(1, expected, 0.0, false, {})
 	check(await until(func() -> bool: return host.poses.has(guest.my_id())), "Host receives the guest pose")
+	guest.order.rpc_id(1, market.ACTION, ["talk", 1])
+	guest.order.rpc_id(1, market.ACTION, ["talk", 1])
+	check(await until(func() -> bool:
+		return snapshots.back().progression.self.get("resident_phone", {}).get("contacts", {}).has("tyler")),
+		"ENet guest discovers a resident through a host-validated conversation")
+	check(not campaign.snapshot_for(host.my_id()).progression.self.get("resident_phone", {}).get("contacts", {}).has("tyler"),
+		"Resident contacts are private to the acting profile")
 	for supply in ["seed", "soil"]:
 		guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "supply", supply])
 	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "plant", "2,2"])
@@ -248,6 +255,7 @@ func exercise_network(game: Node3D, site: Node3D) -> void:
 	guest.join("Production guest", "127.0.0.1")
 	check(await until(func() -> bool: return guest.started and not snapshots.is_empty()), "Guest reconnects")
 	check(not snapshots.is_empty() and snapshots.back().warehouse_trade.customers.has("tyler") and
+		snapshots.back().progression.self.get("resident_phone", {}).get("contacts", {}).has("tyler") and
 		snapshots.back().properties[site.property_id].items["2,2"].has("plant"),
 		"Reconnecting guest receives the completed transaction")
 	game.town_residents.residents[1].feet = feet

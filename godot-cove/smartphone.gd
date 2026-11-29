@@ -27,6 +27,7 @@ var clock_label: Label
 var notice: Label
 var notice_timer: Timer
 var customer_order_ids := PackedInt64Array()
+var resident_ui := preload("res://resident_phone_ui.gd").new()
 const WarehouseProduction = preload("res://warehouse_production.gd")
 const Residents = preload("res://town_residents.gd")
 var clock_timer: Timer
@@ -98,6 +99,9 @@ func setup(world: Node3D, identity: String) -> void:
 	clock_timer.wait_time = 1.0
 	add_child(clock_timer)
 	clock_timer.timeout.connect(update_clock)
+	clock_timer.timeout.connect(resident_ui.refresh_clock)
+	resident_ui.setup(self)
+	sync_resident_phone()
 	panel.hide()
 
 
@@ -260,8 +264,12 @@ func show_screen(page: String) -> void:
 				if unread > 0:
 					label(body, "%d unread" % unread, 13)
 			build_order_inbox()
-			if not contact and active_customer_orders().is_empty():
+			resident_ui.add_rows(body, "", "Messages")
+			if not contact and active_customer_orders().is_empty() and resident_ui.contacts().is_empty():
 				label(body, "No conversations yet")
+		"Resident thread":
+			resident_ui.build_thread()
+			scroll.set_deferred("scroll_vertical", 100000)
 		"Conversation":
 			if unread > 0:
 				unread = 0
@@ -309,13 +317,22 @@ func show_screen(page: String) -> void:
 
 func build_header(column: VBoxContainer, page: String) -> void:
 	var parent_page := "Messages" if page == "Conversation" else "Home"
+	if page == "Resident thread":
+		parent_page = resident_ui.origin
 	app_back = button(column, parent_page, func(): show_screen(parent_page))
 	app_back.icon = glyph("back", '<path d="m9 3-5 5 5 5"/>', Vector2i(14, 16))
 	app_back.flat = true
 	app_back.custom_minimum_size = Vector2(0, 27)
 	app_back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	app_back.add_theme_color_override("font_color", Color("#93c6ff"))
-	app_title = label(column, "Shannon Lapping" if page == "Conversation" else page, 24)
+	var title_parent: Control = column
+	if page == "Resident thread":
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		column.add_child(row)
+		resident_ui.add_thread_portrait(row)
+		title_parent = row
+	app_title = label(title_parent, "Shannon Lapping" if page == "Conversation" else page, 24)
 	app_title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	app_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
@@ -367,13 +384,13 @@ func build_home(appearance: int) -> void:
 		icon.add_theme_stylebox_override("pressed", surface(tile_color.darkened(.18), radius, 6))
 		var caption := label(tile, app, 11)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if app == "Messages" and unread > 0:
+		if app == "Messages" and unread + resident_ui.total_unread() > 0:
 			var badge := PanelContainer.new()
 			badge.position = Vector2(34, -3)
 			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			badge.add_theme_stylebox_override("panel", surface(Color("#a62642"), 10, 3))
 			icon.add_child(badge)
-			label(badge, str(unread), 11)
+			label(badge, str(unread + resident_ui.total_unread()), 11)
 	if preview:
 		button(body, "Back to design preview", func(): show_screen("Design Preview"))
 
@@ -416,6 +433,7 @@ func filter_contacts(results: VBoxContainer, query: String) -> void:
 	if contact and (term.is_empty() or "shannon lapping public works".contains(term)):
 		contact_row(results, "Shannon Lapping", "Public Works", func(): show_screen("Conversation"))
 		count += 1
+	count += resident_ui.add_rows(results, term, "Contacts")
 	var roster: Dictionary = game.campaign.crew.people
 	for peer: Variant in roster:
 		var member := str(roster[peer].name)
@@ -426,7 +444,7 @@ func filter_contacts(results: VBoxContainer, query: String) -> void:
 		var empty := VBoxContainer.new()
 		card(results).add_child(empty)
 		label(empty, "No contacts yet" if term.is_empty() else "No matches", 17)
-		label(empty, "Talk to Shannon at Public Works to add her number." if term.is_empty() else "Try another name or occupation.", 13)
+		label(empty, "Talk to a resident to add their number." if term.is_empty() else "Try another name or occupation.", 13)
 
 
 func contact_row(parent: Control, title: String, detail: String, action := Callable()) -> void:
@@ -552,6 +570,19 @@ func build_banking() -> void:
 		label(line, str(payment.when), 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var amount := label(line, "+$%d" % int(payment.amount), 15)
 		amount.autowrap_mode = TextServer.AUTOWRAP_OFF
+
+
+func sync_resident_phone() -> void:
+	resident_ui.sync()
+	if is_instance_valid(game) and is_instance_valid(game.chart.map):
+		var meetup: Dictionary = game.resident_messages.own_meetup()
+		if meetup.is_empty():
+			game.chart.set_meetup_pin(Vector3.INF, "")
+			game.notebook.set_meetup_summary("")
+		else:
+			var resident: String = Residents.NAMES[int(meetup.index)]
+			game.chart.set_meetup_pin(game.resident_messages.point(meetup), resident)
+			game.notebook.set_meetup_summary("Meet %s · %s" % [resident, meetup.place])
 
 
 func active_customer_orders() -> Dictionary:
