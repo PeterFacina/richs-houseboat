@@ -25,7 +25,17 @@ var equipped := NONE
 var selected := ROD
 var shortcuts: Array[int] = [ROD, NONE, NONE, NONE, NONE, NONE, FISTS]
 var hotbar: CenterContainer
+const Reticle = preload("res://context_reticle.gd")
+
+enum ControlContext { FOOT, SWIMMING, DRIVING, HELM, DECK, FISHING, MOWING, HELICOPTER,
+	SUBMERSIBLE, FLIGHT, TENNIS }
+
 var controls: PanelContainer
+var controls_title: Label
+var controls_rows: VBoxContainer
+var control_context := ControlContext.FOOT
+var displayed_context := -1
+var controls_available := true
 var waypoint: Label
 var throttle_panel: PanelContainer
 var throttle_name: Label
@@ -94,13 +104,18 @@ func flash_slot(slot: int) -> void:
 
 func update_displays(delta: float, cursor_free: bool, help_held: bool) -> void:
 	hotbar_time = maxf(0.0, hotbar_time - delta)
-	if not hud_available or inventory.visible:
+	if inventory.visible:
 		hotbar.modulate.a = 0.0
 		hotbar.hide()
 		controls.modulate.a = 0.0
 		controls.hide()
 		return
-	var show_hotbar := cursor_free or help_held or hotbar_time > 0.0
+	help_held = help_held and controls_available and not cursor_free
+	if help_held and displayed_context != control_context:
+		refresh_controls()
+	elif not help_held:
+		displayed_context = -1
+	var show_hotbar := hud_available and (cursor_free or help_held or hotbar_time > 0.0)
 	hotbar.modulate.a = move_toward(hotbar.modulate.a, 1.0 if show_hotbar else 0.0, delta * (10.0 if show_hotbar else 3.5))
 	hotbar.visible = hotbar.modulate.a > 0.0
 	controls.modulate.a = move_toward(controls.modulate.a, 1.0 if help_held else 0.0, delta * 9.0)
@@ -239,44 +254,79 @@ func build_controls() -> void:
 	var heading := HBoxContainer.new()
 	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(heading)
-	var title := make_label("Controls", 21, CREAM)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(title)
+	controls_title = make_label("On foot", 21, CREAM)
+	controls_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(controls_title)
 	var hint := make_label("Release F1 to hide", 13, MIST)
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	heading.add_child(hint)
-	for entry in [
-		["WASD / Space", "Walk, swim / jump"],
-		["Left Shift / Left Ctrl", "Sprint (hold) / crouch"],
-		["1–7 / I", "Equip or stow / backpack"],
-		["T", "Flashlight"],
-		["E / L", "Interact / board or leave a tied boat"],
-		["W/S · R/F", "Raise / lower throttle"],
-		["Space at helm", "Shift to neutral"],
-		["A/D", "Steer"],
-		["G at helm", "Lower or raise anchor"],
-		["X (hold)", "Center the wheel"],
-		["E at dash key", "Hold to start · tap to stop"],
-		["R / Left click", "Cast or reel / punch with fists"],
-		["Tab / B", "Chart and teleport / notebook"],
-		["F / J", "Sonar / Fish Index"],
-		["E / X", "Mower: mount, blades"],
-		["C / H", "Car: camera, headlights"],
-		["F2 / F4", "Solo cheats / draw distance"],
-		["Esc", "Release cursor"],
-	]:
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		column.add_child(row)
-		var keys := make_label(entry[0], 14, SEAFOAM)
-		keys.custom_minimum_size.x = 117
-		row.add_child(keys)
-		row.add_child(make_label(entry[1], 14, CREAM))
+	controls_rows = VBoxContainer.new()
+	controls_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	controls_rows.add_theme_constant_override("separation", 4)
+	column.add_child(controls_rows)
 	waypoint = make_label("", 14, SUN)
 	column.add_child(waypoint)
 	waypoint.hide()
 	controls.modulate.a = 0.0
 	controls.hide()
+
+
+func set_control_context(context: ControlContext, available: bool) -> void:
+	control_context = context
+	controls_available = available
+
+
+func refresh_controls() -> void:
+	displayed_context = control_context
+	for child in controls_rows.get_children():
+		controls_rows.remove_child(child)
+		child.queue_free()
+	var interact := Reticle.binding(&"interact")
+	var jump := Reticle.binding(&"jump")
+	var crouch := Reticle.binding(&"crouch")
+	var sprint := Reticle.binding(&"sprint")
+	var fishing := Reticle.binding(&"fish_interact")
+	var sections := {
+		ControlContext.FOOT: ["On foot", [["WASD", "Walk"], [jump, "Jump or crouch jump"],
+			[sprint + " / " + crouch, "Sprint / crouch"], ["Click", "Use item or punch"],
+			["T", "Flashlight"], ["1–7 / I", "Hotbar / Backpack"]]],
+		ControlContext.SWIMMING: ["Swimming", [["WASD", "Swim"], [interact, "Climb or board"]]],
+		ControlContext.DRIVING: ["Driving", [["WASD", "Drive"], ["Space", "Handbrake"],
+			["C / H", "Camera / headlights"], [interact, "Exit when stopped"]]],
+		ControlContext.HELM: ["At the helm", [["W/S · R/F", "Adjust throttle"], ["A/D", "Steer"],
+			["Space / G", "Neutral / anchor"], ["X (hold)", "Center the wheel"],
+			[interact + " at dash key", "Hold to start · tap to stop"]]],
+		ControlContext.DECK: ["On deck", [["WASD / " + jump, "Walk / jump"],
+			["F", "Sonar"], ["L", "Board or leave tied boat"], ["1–7 / I", "Hotbar / Backpack"]]],
+		ControlContext.FISHING: ["Fishing", [["WASD", "Walk"], ["Click / " + fishing, "Cast, hook or reel"],
+			["Right mouse", "Lift rod"], ["Scroll", "Adjust drag"], ["J", "Fish Index"]]],
+		ControlContext.MOWING: ["Mowing", [["WASD", "Drive"], ["Q / R", "Adjust throttle"],
+			["F / X", "Toggle blades"], ["C", "Camera"], [interact, "Dismount"]]],
+		ControlContext.HELICOPTER: ["Helicopter", [["Mouse", "Pitch and yaw"],
+			["A/D", "Bank"], ["Space / Ctrl", "Climb / descend"], ["H", "Level and hover"],
+			[interact + " at dash key", "Hold to start · tap to stop"]]],
+		ControlContext.SUBMERSIBLE: ["Survey submersible", [["WASD", "Steer"],
+			["Space / Ctrl", "Change depth"], [interact, "Collect recorder"], ["V / Esc", "Return to boat"]]],
+		ControlContext.FLIGHT: ["Free flight", [["WASD", "Move"], ["Space / Ctrl", "Climb / descend"]]],
+		ControlContext.TENNIS: ["Tennis", [["Click", "Swing"], ["Esc", "Leave match"]]],
+	}
+	var section: Array = sections[control_context]
+	controls_title.text = section[0]
+	var rows: Array = section[1]
+	if control_context in [ControlContext.FOOT, ControlContext.DECK, ControlContext.FISHING]:
+		rows.append_array([[interact, "Interact"], ["Tab / B", "River Chart / River Notebook"]])
+	if control_context != ControlContext.SUBMERSIBLE and control_context != ControlContext.TENNIS:
+		rows.append(["Esc", "Pause"])
+	for entry: Array in rows:
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		controls_rows.add_child(row)
+		var keys := make_label(entry[0], 14, SEAFOAM)
+		keys.custom_minimum_size.x = 108
+		keys.add_theme_stylebox_override("normal", surface(Color("#173949"), Color("#4a7484"), 3))
+		row.add_child(keys)
+		row.add_child(make_label(entry[1], 14, CREAM))
+	controls.size.y = 0.0
 
 
 func build_inventory() -> void:
@@ -510,7 +560,7 @@ func refresh() -> void:
 	equip_button.text = "Stow" if selected == equipped else "Equip"
 	equip_button.disabled = not gear_available(selected)
 	match selected:
-		ROD: gear_detail.text = rod_description + "  ·  R to cast or reel"
+		ROD: gear_detail.text = rod_description + "  ·  Click or tap R to cast or reel"
 		REPAIR: gear_detail.text = "Aim at the damaged part and hold E"
 		PEN: gear_detail.text = "Left click to use  ·  Q to drop while equipped"
 		_: gear_detail.text = "Left click  ·  Punch"

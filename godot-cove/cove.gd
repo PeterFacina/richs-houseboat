@@ -259,7 +259,7 @@ func move_on_river(delta: float, has_input: bool) -> void:
 		var walk := Vector3.ZERO
 		if has_input:
 			walk = Vector3(axis(KEY_D, KEY_A), 0, -axis(KEY_W, KEY_S)).normalized().rotated(Vector3.UP, yaw)
-		move_on_foot(delta, walk, has_input and Input.is_physical_key_pressed(KEY_SPACE))
+		move_on_foot(delta, walk, has_input and Input.is_action_pressed(&"jump"))
 	boarded = boarded or aboard()
 
 

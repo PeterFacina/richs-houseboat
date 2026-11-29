@@ -232,7 +232,7 @@ func build_vehicle_controls(column: VBoxContainer) -> void:
 	text(controls, "Boat helm", 22, MenuTheme.NAVY)
 	text(controls, "W / S adjust throttle, R / F fine-tune, Space shifts to neutral, A / D steer, G toggles anchor. E takes or leaves the helm. Aim at the ignition key and hold E to start or tap E to stop.", 16, MIST)
 	text(controls, "Lawn mower", 22, MenuTheme.NAVY)
-	text(controls, "W / S drive, A / D turn, Q / R adjust throttle, X toggles blades, C switches camera, E dismounts.", 16, MIST)
+	text(controls, "W / S drive, A / D turn, Q / R adjust throttle, F or X toggles blades, C switches camera, E dismounts.", 16, MIST)
 	text(controls, "Survey submersible", 22, MenuTheme.NAVY)
 	text(controls, "WASD steer, Space / Ctrl change depth, E collects the recorder within range, V or Esc returns to the boat.", 16, MIST)
 	text(controls, "Helicopter", 22, MenuTheme.NAVY)
