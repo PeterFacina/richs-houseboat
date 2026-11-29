@@ -68,9 +68,14 @@ const TELEPORT_NAMES := {
 @export_range(.05, .8, .01) var crouch_transition_time := .20
 
 const MAX_STEP_HEIGHT := .24
+const CROUCH_TUCK := .14
 
 var step_eye_offset := 0.0
 var crouched := false
+var crouch_toggle_requested := false
+var crouch_tucked := false
+var tuck_camera_offset := 0.0
+var previous_control_context := -1
 var crouch_camera_blend := 0.0
 var sprint_blend := 0.0
 var grounded_motion := false
@@ -185,6 +190,7 @@ var flying := false
 var pause_menu := PauseMenu.new()
 var safety := Safety.new()
 var jump_was_held := false
+var rod_mouse_held := false
 var multiplayer_trip := false
 var solo_slot := 0
 var lobby: Lobby
@@ -622,14 +628,15 @@ func _input(event: InputEvent) -> void:
 			close_backpack()
 			get_viewport().set_input_as_handled()
 		return
-	if key == KEY_I and not chart.visible and not fish_guide.visible and not campaign.controls_blocked():
+	if key == KEY_I and not menu_blocks_play():
 		open_backpack()
 		get_viewport().set_input_as_handled()
 		return
-	if mower.rider != null:
+	var context := control_context()
+	if context == Backpack.ControlContext.MOWING:
 		if event.is_action_pressed(&"interact") and play_input():
 			interact_pressed = true
-		elif key == KEY_X and play_input():
+		elif key in [KEY_F, KEY_X] and play_input():
 			mower.blades = not mower.blades
 			if mower.blades:
 				mower.last_cut = Vector3.INF
@@ -641,7 +648,7 @@ func _input(event: InputEvent) -> void:
 			return
 		get_viewport().set_input_as_handled()
 		return
-	if marina_cars.active >= 0:
+	if context == Backpack.ControlContext.DRIVING:
 		return
 	if campaign.handle_modal(event, key):
 		get_viewport().set_input_as_handled()
@@ -682,13 +689,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			or teleport_dialog.visible or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 			or backpack.inventory.visible or cheats.visible:
 		return
-	if flying or mower.rider != null:
+	var context := control_context()
+	if context in [Backpack.ControlContext.FLIGHT, Backpack.ControlContext.MOWING]:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F4:
 			change_draw_distance()
 		elif not flying or not event is InputEventKey or event.physical_keycode in [KEY_ESCAPE, KEY_F3, KEY_F5]:
 			super._unhandled_input(event)
 		return
-	if marina_cars.active >= 0:
+	if context == Backpack.ControlContext.DRIVING:
 		if event is InputEventMouseMotion and play_input():
 			marina_cars.orbit(event.relative)
 			return
@@ -720,7 +728,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var hotbar_slot := Backpack.HOTBAR_KEYS.find(event.physical_keycode)
-		if hotbar_slot >= 0 and not chart.visible:
+		if hotbar_slot >= 0 and play_input():
 			backpack.flash_slot(hotbar_slot)
 			var gear := backpack.shortcuts[hotbar_slot]
 			equip_gear(Backpack.NONE if gear == backpack.equipped else gear)
@@ -728,7 +736,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.is_action_pressed(&"interact"):
 			interact_pressed = play_input() and not chart.visible
 			return
-		if event.is_action_pressed(&"fish_interact") and not driving:
+		if event.is_action_pressed(&"fish_interact") and context == Backpack.ControlContext.FISHING:
 			rod_pressed = play_input() and not chart.visible
 			return
 		match event.physical_keycode:
@@ -750,7 +758,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				if driving:
 					if play_input():
 						vessel.nudge_throttle(-1.0)
-				elif aboard() and not chart.visible:
+				elif aboard() and play_input():
 					sonar_overlay.visible = not sonar_overlay.visible
 				return
 			Boat.Mooring.ANCHOR_KEY:
@@ -773,6 +781,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if event.button_index == MOUSE_BUTTON_LEFT and campaign.marina_fuel.is_local_holder():
+			return
+		if event.button_index == MOUSE_BUTTON_LEFT and play_input() and rod_in_hand():
+			rod_pressed = true
+			rod_mouse_held = true
 			return
 		if event.button_index == MOUSE_BUTTON_LEFT and backpack.equipped == Backpack.PEN:
 			pen_use_pressed = play_input()
@@ -905,6 +917,12 @@ func _physics_process(delta: float) -> void:
 			campaign.helm()
 	interact_pressed = false
 	has_input = play_input()
+	var context := control_context()
+	var context_changed := context != previous_control_context
+	previous_control_context = context
+	if context_changed or not has_input or cabin.busy():
+		jump_was_held = Input.is_action_pressed(&"jump")
+	backpack.set_control_context(context, (has_input and not cabin.busy()) or campaign.dive.active)
 	if performance_trace:
 		trace_interaction = Time.get_ticks_usec()
 	walk_multiplier = cabin.walk_scale() * campaign.crewplay.movement_scale()
@@ -942,7 +960,7 @@ func _physics_process(delta: float) -> void:
 	flashlight.visible = flashlight_on and not (driving or flying or swimming or in_aircraft() \
 		or marina_cars.active >= 0 or mower.rider != null or campaign.amenities.seated() or campaign.dive.active)
 	marina_cars.step(delta, axis(KEY_W, KEY_S), axis(KEY_D, KEY_A), Input.is_physical_key_pressed(KEY_SPACE),
-		has_input and not cabin.busy())
+		has_input and not context_changed and not cabin.busy())
 	if performance_trace:
 		trace_locomotion = Time.get_ticks_usec()
 	var viewpoint: Vector3 = vessel.center if aboard() else player.global_position
@@ -973,7 +991,9 @@ func _physics_process(delta: float) -> void:
 		if free_hands:
 			use_rod()
 	var lift := free_hands and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and fishing == Fishing.FIGHT
-	tick_fishing(delta, free_hands and Input.is_action_pressed(&"fish_interact"), lift)
+	rod_mouse_held = rod_mouse_held and free_hands and rod_in_hand() and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var reel_held := Input.is_action_pressed(&"fish_interact") or rod_mouse_held
+	tick_fishing(delta, free_hands and reel_held, lift)
 	render_fishing(delta, lift)
 	var stationary := has_input and not idle_interrupted and not (flying or swimming or tennis.active or cabin.busy() or campaign.dive.active) \
 		and rig.punch_elapsed >= rig.PUNCH_DURATION and (ground_motion if grounded_motion else player.velocity).length_squared() < .035 \
@@ -1027,6 +1047,30 @@ func tick_residents(delta: float) -> void:
 		not crew.is_guest(), campaign.remote_ship.get("pedestrians", PackedVector3Array()))
 
 
+func control_context() -> Backpack.ControlContext:
+	if campaign.dive.active:
+		return Backpack.ControlContext.SUBMERSIBLE
+	if in_aircraft():
+		return Backpack.ControlContext.HELICOPTER
+	if flying:
+		return Backpack.ControlContext.FLIGHT
+	if marina_cars.active >= 0:
+		return Backpack.ControlContext.DRIVING
+	if mower.rider != null:
+		return Backpack.ControlContext.MOWING
+	if driving:
+		return Backpack.ControlContext.HELM
+	if swimming:
+		return Backpack.ControlContext.SWIMMING
+	if tennis.active:
+		return Backpack.ControlContext.TENNIS
+	if rod_in_hand():
+		return Backpack.ControlContext.FISHING
+	if aboard():
+		return Backpack.ControlContext.DECK
+	return Backpack.ControlContext.FOOT
+
+
 func play_input() -> bool:
 	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not menu_blocks_play()
 
@@ -1067,7 +1111,7 @@ func _process(delta: float) -> void:
 
 
 func menu_blocks_play() -> bool:
-	return phone.opened or notebook.visible or story_offer.visible or properties.panel.visible or skill_screen.panel.visible \
+	return phone.opened or chart.visible or fish_guide.visible or notebook.visible or story_offer.visible or properties.panel.visible or skill_screen.panel.visible \
 		or pause_menu.visible or backpack.inventory.visible or cheats.visible or campaign.controls_blocked() \
 		or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 		or (is_instance_valid(quest_debugger) and quest_debugger.panel.visible)
@@ -1172,7 +1216,7 @@ func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
 		if depth > 0.0:
 			walk *= lerpf(1.0, .46, smoothstep(.04, .96, -at.y))
 		var jump_pressed := jump and not jump_was_held
-		jump_was_held = jump
+		jump_was_held = Input.is_action_pressed(&"jump")
 		walk_on_ground(delta, walk, jump_pressed)
 		enforce_player_region(regional_before)
 		return
@@ -1197,14 +1241,25 @@ func walk_on_ground(delta: float, walk: Vector3, jump_pressed: bool) -> void:
 	if has_input:
 		var wants_crouch := Input.is_action_pressed("crouch")
 		if pause_menu.preferences.toggle_crouch:
-			wants_crouch = crouched
 			if player.is_on_floor() and Input.is_action_just_pressed("crouch"):
-				wants_crouch = not crouched
+				crouch_toggle_requested = not crouch_toggle_requested
+			wants_crouch = crouch_toggle_requested
 		if wants_crouch and not crouched and player.is_on_floor():
 			set_crouched(true)
-		elif not wants_crouch and crouched and can_stand():
+		elif not wants_crouch and crouched and not crouch_tucked and can_stand():
 			set_crouched(false)
-	var jump := jump_pressed and not crouched
+	var jump := has_input and jump_pressed and player.is_on_floor()
+	if jump and crouched and not crouch_tucked:
+		# Raise the feet while keeping the top of the capsule in the same place.
+		var capsule := player_collision.shape as CapsuleShape3D
+		if crouch_height - CROUCH_TUCK >= capsule.radius * 2.0:
+			crouch_tucked = true
+			player.global_position.y += CROUCH_TUCK
+			set_crouched(true)
+			tuck_camera_offset = CROUCH_TUCK
+	elif crouch_tucked and player.velocity.y <= 0.0 and stance_fits(crouch_height):
+		crouch_tucked = false
+		set_crouched(true)
 	var wants_sprint := has_input and not crouched and player.is_on_floor() and not jump \
 		and not walk.is_zero_approx() and Input.is_action_pressed("sprint")
 	var was_sprinting := sprint_blend > 0.0
@@ -1234,7 +1289,7 @@ func walk_on_ground(delta: float, walk: Vector3, jump_pressed: bool) -> void:
 		ground_motion = (velocity - player.get_platform_velocity()).slide(Vector3.UP)
 	else:
 		sprint_blend = 0.0
-	update_stance_camera(delta)
+	update_stance_camera(delta, maxf(0.0, before.y - player.global_position.y))
 
 
 func try_walk_step(desired: Vector3) -> bool:
@@ -1269,34 +1324,54 @@ func try_walk_step(desired: Vector3) -> bool:
 func can_stand() -> bool:
 	# Lift the query off the floor by the collision margin. A slightly conservative
 	# ceiling check also leaves room for the standing camera's near plane.
+	return stance_fits(STANDING_HEIGHT)
+
+
+func stance_fits(height: float) -> bool:
+	var capsule := stand_query.shape as CapsuleShape3D
+	capsule.height = height
 	stand_query.transform = Transform3D(Basis.IDENTITY,
-		player.global_position + Vector3.UP * (STANDING_HEIGHT * .5 + player.safe_margin))
+		player.global_position + Vector3.UP * (height * .5 + player.safe_margin))
 	return get_world_3d().direct_space_state.intersect_shape(stand_query, 1).is_empty()
 
 
 func set_crouched(active: bool) -> void:
 	crouched = active
 	var capsule := player_collision.shape as CapsuleShape3D
-	capsule.height = crouch_height if active else STANDING_HEIGHT
+	capsule.height = crouch_height - (CROUCH_TUCK if crouch_tucked else 0.0) if active else STANDING_HEIGHT
 	player_collision.position.y = capsule.height * .5
 
 
-func update_stance_camera(delta: float) -> void:
+func update_stance_camera(delta: float, fall_distance: float) -> void:
 	crouch_camera_blend = move_toward(crouch_camera_blend, float(crouched), delta / crouch_transition_time) if camera_motion.smoothing > 0.0 else float(crouched)
 	var eye_height := lerpf(STANDING_EYE, crouch_height - .10, smoothstep(0, 1, crouch_camera_blend))
 	if crouched and crouch_camera_blend < 1.0:
-		var origin := player.global_position + Vector3.UP * (crouch_height - .10)
+		var capsule := player_collision.shape as CapsuleShape3D
+		var origin := player.global_position + Vector3.UP * (capsule.height - .10)
 		var clearance := PhysicsRayQueryParameters3D.create(origin,
 			player.global_position + Vector3.UP * (eye_height + eye.near), player.collision_mask, stand_query.exclude)
 		var hit := get_world_3d().direct_space_state.intersect_ray(clearance)
 		if not hit.is_empty():
 			eye_height = minf(eye_height, hit.position.y - player.global_position.y - eye.near)
 	step_eye_offset *= exp(-delta * lerpf(24.0, 7.5, camera_motion.smoothing)) if camera_motion.smoothing > 0.0 else 0.0
+	# Keep the takeoff lift out of the eye position until the capsule can expand.
+	# Recover only part of each airborne downward step so the eye keeps descending.
+	if not crouch_tucked and tuck_camera_offset > 0.0:
+		var recovery := fall_distance * .5
+		if player.is_on_floor() and is_zero_approx(fall_distance):
+			recovery = delta * CROUCH_TUCK / crouch_transition_time
+		tuck_camera_offset = move_toward(tuck_camera_offset, 0.0, recovery)
+	eye_height -= tuck_camera_offset
+	if crouch_tucked:
+		eye_height = minf(eye_height, crouch_height - CROUCH_TUCK - .10)
 	eye.position.y = eye_height - step_eye_offset
 
 
 func reset_foot_stance() -> void:
 	sprint_blend = 0.0
+	crouch_toggle_requested = false
+	crouch_tucked = false
+	tuck_camera_offset = 0.0
 	if crouched:
 		set_crouched(false)
 	if crouch_camera_blend > 0.0 or step_eye_offset > 0.0:
@@ -1827,7 +1902,7 @@ func tick_fishing(delta: float, held: bool, lift := false) -> void:
 			float_site = cast_origin.lerp(target, clampf(state_age / seconds, 0, 1))
 			reel_rate = .95
 			if state_age >= seconds:
-				notify_angling("Line in. Tap R to cast again.", 1.6)
+				notify_angling("Line in. Click or tap R to cast again.", 1.6)
 				release_line()
 		Fishing.FIGHT:
 			tick_fight(delta, held, lift)
@@ -2152,6 +2227,7 @@ func capture_crew_pose() -> Dictionary:
 	data.roach_on_foot = can_talk_to_shannon() and not in_aircraft()
 	data.move = ground_motion if grounded_motion else player.velocity
 	data.sprint = sprint_blend if grounded_motion else 0.0
+	data.crouch_tuck = float(crouch_tucked and not grounded_motion)
 	data.crouch = smoothstep(0, 1, crouch_camera_blend)
 	data.eye_drop = clampf(STANDING_EYE - eye.position.y, 0, 1) if crouch_camera_blend > 0 else 0.0
 	data.pitch = pitch
@@ -2668,7 +2744,7 @@ func show_context(legacy_hint: String) -> void:
 		var amenity := campaign.amenities.focus_kind
 		reticle.present("equipment" if amenity != "occupied" else "disabled", &"interact", campaign.amenities.action_label(amenity))
 	elif fishing == Fishing.READY and can_use_rod() and cast_position().is_finite():
-		reticle.present("fishing", &"fish_interact", "Cast")
+		reticle.present("fishing", &"fish_interact", "Cast (or click)")
 	else:
 		reticle.present("")
 
@@ -2741,24 +2817,24 @@ func update_hud() -> void:
 	elif fishing == Fishing.CASTING:
 		instruction.text = "Casting…"
 	elif fishing == Fishing.WAITING:
-		instruction.text = catch_note if clock < note_until else "Watch for the float to go under. R reels it in early."
+		instruction.text = catch_note if clock < note_until else "Watch for the float to go under. Click or tap R to reel it in early."
 	elif fishing == Fishing.BITE:
 		objective.text = "Fish on the bait  ·  %.1f s" % maxf(0.0, BITE_WINDOW - state_age)
-		instruction.text = "Tap R now to set the hook."
+		instruction.text = "Click or tap R now to set the hook."
 	elif fishing == Fishing.FIGHT:
 		objective.text = "Trophy muskie" if trophy.hooked else "Fish on"
-		instruction.text = "Let go of R and let the fish run." if payout > .25 or line_tension > .78 else "Hold R to reel  ·  Right mouse lifts the rod"
+		instruction.text = "Release reel and let the fish run." if payout > .25 or line_tension > .78 else "Hold left mouse or R to reel  ·  Right mouse lifts the rod"
 	elif fishing == Fishing.RETRIEVING:
 		instruction.text = "Reeling in…"
 	elif fishing == Fishing.NET_READY:
 		objective.text = "Within net range"
-		instruction.text = "Ask your crew for the net, or tap R to land it." if campaign.crew.people.size() > 1 else "Tap R to scoop it into the net."
+		instruction.text = "Ask your crew for the net, or click to land it." if campaign.crew.people.size() > 1 else "Click or tap R to scoop it into the net."
 	elif fishing == Fishing.LANDING:
 		objective.text = "Landing the fish"
 		instruction.text = "Lifting the net…"
 	elif fishing == Fishing.DISPLAY:
 		objective.text = catch_note
-		instruction.text = "R  Release    •    H  Hold fish   ·   E at ice chest to store"
+		instruction.text = "Click / R  Release    •    H  Hold fish   ·   E at ice chest to store"
 	elif fishing == Fishing.RELEASING:
 		instruction.text = "Lowering it back into the river…"
 	elif clock < note_until:

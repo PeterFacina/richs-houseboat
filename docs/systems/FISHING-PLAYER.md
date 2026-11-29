@@ -16,6 +16,21 @@ While driving, the HUD shows vehicle status and any applicable warnings, notices
 
 Open **Vehicle Controls** from the pause menu for driving, helm, mowing, submersible and helicopter bindings. The contextual prompts for entering vehicles and regaining mouse control still appear when needed.
 
+### Context controls and crouch jump
+
+Hold F1 during play for the current activity's controls. On foot, Space jumps, Left Ctrl crouches, and Left Shift sprints. Jump from crouch to tuck your feet and clear a slightly higher edge at the usual jump speed. Hold crouch to land low, or release it to stand when there is headroom. Toggle crouch remains available under Movement in the pause menu. When the capsule expands on descent, the first-person eye offset recovers with downward movement to maintain a continuous camera path.
+
+| Activity | Default controls |
+| --- | --- |
+| On foot and on deck | WASD moves, E interacts, T toggles the flashlight, 1–7 equips or stows gear, and I opens the Backpack. L boards or leaves a tied boat. F toggles sonar on deck. |
+| Swimming | WASD swims. E climbs a ladder or boards where prompted. |
+| Cars and trucks | WASD drives, Space is the handbrake, C switches camera, H toggles headlights, and E exits when stopped. |
+| Boat helm | W/S adjusts throttle, R/F fine-tunes it, A/D steers, Space shifts to neutral, G toggles the anchor, and holding X centers the wheel. Aim at the ignition key and hold E to start or tap E to stop. |
+| Fishing | Left click or R casts, sets the hook, reels, lands, or releases according to the fishing stage. Hold either to reel during a fight. Right mouse lifts the rod and the mouse wheel adjusts drag. |
+| Lawn mower | WASD drives, Q/R adjusts throttle, F or X toggles blades, C switches camera, and E dismounts. |
+
+Tab opens the River Chart, B opens the River Notebook, and Esc opens the pause menu during normal play. Left click for the rod and F for mower blades are additional bindings. R and X still work in their original contexts.
+
 ## Solo HUD verification
 
 Use this checklist when changing or reviewing the shared HUD. Keep the run in a disposable solo trip and record the game revision, viewport size, selected destination, and before/after values.

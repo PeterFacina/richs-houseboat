@@ -34,6 +34,7 @@ var stride := 0.0
 var walking := 0.0
 var sprint_pose := 0.0
 var crouch_pose := 0.0
+var crouch_tuck := 0.0
 var gait_stance := .54
 var gait_reach := .219
 var gait_lift := .115
@@ -210,6 +211,7 @@ func apply_sample(sample: Dictionary, vessel: Node3D, delta: float, clock: float
 	var movement: Vector3 = animation.get("move", Vector3.ZERO)
 	var pace := clampf(Vector2(movement.x, movement.z).length(), 0.0, 18.0)
 	var blend := 1.0 - exp(-delta * 18.0)
+	crouch_tuck = lerpf(crouch_tuck, float(animation.get("crouch_tuck", 0.0)), blend)
 	crouch_pose = lerpf(crouch_pose, float(animation.get("crouch", 0.0)), blend)
 	eye_drop = lerpf(eye_drop, float(animation.get("eye_drop", 0.0)), amount)
 	var sprint_target := float(animation.get("sprint", 0.0)) * smoothstep(.15, 2.4, pace)
@@ -292,6 +294,7 @@ func update_limbs(animation: Dictionary, vessel: Node3D, stage: int, clock: floa
 			else lerpf(-1.0, 1.0, smoothstep(0.0, 1.0, swing))
 		var boot := Vector3(side * lerpf(.104, .125, crouch_pose), .067 + sin(swing * PI) * walking * gait_lift, 0)
 		boot += stride_axis * (travel * walking * gait_reach)
+		boot = boot.lerp(Vector3(side * .125, .22, -.16), crouch_tuck)
 		if animation.get("seat", "") in ["toilet", "heli"]:
 			boot = Vector3(side * .13, .43, -.46)
 		var hip := body.position + Vector3(side * .088, -.006, .024)

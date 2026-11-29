@@ -19,3 +19,5 @@ The host simulates Deep River residents. The existing ship stream carries reside
 ## Compatibility across the file rename
 
 The world scene retains the root name `OttawaRiverFishing`, and the campaign sets its existing `RiverCampaign` and `Crew` node paths during setup. Godot RPC routing depends on matching scene-tree paths. Method names and RPC annotations, state payloads, profiles and reward contracts keep their existing identifiers. The `game_world` filename describes the source role independently of those paths.
+
+The player pose stream carries a bounded crouch-jump tuck weight alongside crouch and sprint. Remote avatars blend their legs into the tuck without changing collision or movement authority. Pose packets without the optional tuck weight use the ordinary crouch animation.
