@@ -25,7 +25,7 @@ func fresh() -> Dictionary:
 		"boat_gates": {"bow_gate": false, "stern_gate": false},
 		"ice_chest": [], "meals": 0, "held_fish": {}, "camp_fish": {},
 		"rich_story": {}, "player_position": {}, "dab_pen": {}, "weather": {},
-		"progression": {}, "properties": {}, "resident_meetup": {}, "warehouse_trade": {"inventory": {}, "customers": {}, "serial": 0}, "verified_job_fish": 0, "job_serial": 0, "catch_serial": 0, "work_minutes": 480.0, "last_mowing_day": -1, "last_commercial_day": -1,
+		"progression": {}, "properties": {}, "resident_meetup": {}, "resident_message_next": 0.0, "warehouse_trade": {"inventory": {}, "customers": {}, "serial": 0}, "verified_job_fish": 0, "job_serial": 0, "catch_serial": 0, "work_minutes": 480.0, "last_mowing_day": -1, "last_commercial_day": -1,
 	}
 
 

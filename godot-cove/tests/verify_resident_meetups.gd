@@ -25,6 +25,7 @@ func exercise() -> void:
 	game.boarded = false
 	await physics_frame
 	var manager = game.resident_messages
+	verify_dialogue_pool(manager)
 	var sales = game.warehouse_market
 	var ledger = game.campaign.ledger
 	var town = game.town_residents
@@ -57,30 +58,39 @@ func exercise() -> void:
 	phone.next = manager.clock()
 	manager.tick()
 	var contact: Dictionary = phone.contacts[id]
-	check(contact.thread.size() == 1 and not contact.thread.back().has("offer"),
-		"First contact receives a social text through the clock scheduler")
+	check(contact.thread.is_empty() and game.phone.resident_ui.total_unread() == 0,
+		"Newly discovered residents do not send social texts")
 	var count := int(phone.serial)
 	manager.tick()
 	check(int(phone.serial) == count, "The same time slot cannot deliver a duplicate")
-	check(game.phone.resident_ui.total_unread() == 1, "Incoming text increments the unread counter")
+
 	var inventory: Dictionary = sales.market().inventory
 	inventory[key] = 6
 	var day := floori(manager.clock() / Market.DAY)
 	game.campaign.request(sales.ACTION, ["sell", index, item_grade, 1, 12, day, 0, 0])
 	check(int(inventory[key]) == 5, "First sale establishes a customer relationship")
-	var offer_message := {}
 	seed(122)
-	for attempt in 24:
-		contact.next = manager.clock()
-		manager.send_message(peer)
-		var entry: Dictionary = contact.thread.back()
-		if entry.has("offer"):
-			offer_message = entry
-			break
+	ledger.state.work_minutes = float(phone.next) + 5.0
+	manager.tick()
+	var offer_message: Dictionary = {} if contact.thread.is_empty() else contact.thread.back()
 	if offer_message.is_empty():
 		push_error("Returning customer never sent a meetup request")
 		quit(1)
 		return
+	check(game.phone.resident_ui.total_unread() == 1 and offer_message.text.contains(offer_message.offer.place),
+		"One real customer offer creates an unread text with the correct stop")
+	var first_id := int(offer_message.id)
+	check(not manager.send_message(peer), "Immediate repeat is blocked by cooldown")
+	var first_template: String = offer_message.template
+	ledger.state.work_minutes = minf(float(contact.next) + 5.0, float(offer_message.offer.deadline) - 1.0)
+	contact.next = manager.clock()
+	check(not manager.send_message(peer), "Pending offer blocks another request after cooldown")
+	game.campaign.request(manager.ACTION, ["decline", id, first_id])
+	check(offer_message.offer.status == "declined" and contact.thread.back().template.begins_with("declined:"),
+		"Declining records the state and a matching customer response")
+	check(manager.send_message(peer), "A returning customer can send a new request when the window clears")
+	offer_message = contact.thread.back()
+	check(offer_message.template != first_template, "A resident does not immediately reuse a request template")
 	game.phone.show_phone()
 	game.phone.resident_ui.open_thread(id, "Messages")
 	check(game.phone.resident_ui.total_unread() == 0 and game.phone.app_title.text == town.NAMES[index],
@@ -97,7 +107,8 @@ func exercise() -> void:
 	if active.is_empty():
 		quit(1)
 		return
-	check(contact.thread.back().outgoing and int(active.id) == offer_id, "Acceptance creates one outgoing reply")
+	check(contact.thread[-2].outgoing and contact.thread.back().template.begins_with("accepted:")
+		and int(active.id) == offer_id, "Acceptance records the player reply and matching NPC acknowledgement")
 	check(game.campaign.snapshot_for(peer).resident_meetup.mine, "Host snapshot identifies the assigned player")
 	game.phone.close_phone()
 	var initial_feet: Vector3 = resident.feet
@@ -113,7 +124,7 @@ func exercise() -> void:
 	var quantity := int(active.quantity)
 	var serial := int(sales.market().serial)
 	var profile: Dictionary = sales.market().customers[id]
-	ledger.state.work_minutes += Market.DAY - 1.0
+	ledger.state.work_minutes = minf(float(active.deadline) - 1.0, (floorf(manager.clock() / Market.DAY) + 1.0) * Market.DAY + 1.0)
 	day = floori(manager.clock() / Market.DAY)
 	var payload := ["sell", index, item_grade, quantity, 12, day, int(profile.revision), serial]
 	game.campaign.request(sales.ACTION, payload)
@@ -128,7 +139,8 @@ func exercise() -> void:
 	check(ledger.wallet_cents() == cash + quantity * 1200, "The reserved sale commits and pays exactly once")
 	check(manager.active().is_empty() and not game.chart.meetup_pin.visible and not game.notebook.meetup_summary.visible and not resident.meetup_waiting,
 		"Completing the meetup clears its pin and releases the resident")
-	check(offer_message.offer.status == "completed", "Completed offer remains in the conversation")
+	check(offer_message.offer.status == "completed" and contact.thread.back().template.begins_with("completed:"),
+		"Completion writes a receipt without changing the conversation history")
 	var alternate: Dictionary = offer_message.offer.duplicate()
 	alternate.deadline = manager.clock() + Market.DAY
 	alternate.status = "offered"
@@ -146,7 +158,7 @@ func exercise() -> void:
 		"An accepted meetup is saved with its stable message ID")
 	ledger.state.work_minutes += Market.DAY + 1.0
 	manager.tick()
-	check(expired.offer.status == "expired" and manager.active().is_empty() and resident.meetup_node < 0,
+	check(expired.offer.status == "expired" and contact.thread.any(func(entry: Dictionary) -> bool: return str(entry.get("template", "")).begins_with("expired:")) and manager.active().is_empty() and resident.meetup_node < 0,
 		"Expiration clears the meetup and restores routine scheduling")
 	var loaded := Ledger.new()
 	check(loaded.load_file() and loaded.state.progression.values().any(
@@ -154,6 +166,16 @@ func exercise() -> void:
 		"Contacts and conversation records survive campaign reload")
 	print("Resident contacts, texts, graph travel, sale and reload passed: ", failures == 0)
 	quit(1 if failures else 0)
+
+
+func verify_dialogue_pool(manager) -> void:
+	var request_lines := {}
+	for style: Dictionary in manager.Dialogue.styles.values():
+		for line: String in style.request:
+			request_lines[line] = true
+		for state in ["accepted", "declined", "completed", "expired"]:
+			check(style[state].size() > 1, "Each personality has alternate wording for " + state)
+	check(request_lines.size() >= 40, "The resource contains at least 40 unique initial customer requests")
 
 
 func capture(name: String) -> void:

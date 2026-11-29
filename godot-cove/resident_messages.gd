@@ -2,29 +2,7 @@ extends RefCounted
 
 const ACTION := "resident_phone"
 const People = preload("res://warehouse_production.gd")
-const Residents = preload("res://town_residents.gd")
-const SOCIAL := [
-	["The wind finally dropped by the water.", "Have you checked the marina this morning?"],
-	["Found a quieter walk off Champlain.", "Taking the long way through town today."],
-	["The light by the river looks good today.", "I might bring my camera out later."],
-	["Nice running into you earlier.", "Town feels a bit quieter today."],
-	["I stopped for a coffee on my way through.", "The sidewalks are clear this morning."],
-	["Almost talked myself into another long walk.", "Saw a familiar face by Town Hall."],
-	["How's your day going?", "Hope you got a chance to get outside."],
-	["I know a good spot to watch the boats.", "Taking a break down by the river."],
-	["Let me know if you find a good view.", "I saw a loon from the promenade."],
-	["It's a good day to leave the truck parked.", "Out walking again. See you around."],
-	["Picked up a snack downtown.", "The weather held long enough for a walk."],
-	["Pretty quiet near Pier Road today.", "You can hear the boats before you see them."],
-	["I like the view from the gazebo.", "Have you been down to the park lately?"],
-	["Heading back toward the marina.", "Water looks flat from the road."],
-	["See you around Hillcrest sometime.", "The breeze picked up on my walk."],
-	["Found some shade off Ridge Road.", "It's nicer out here than I expected."],
-	["I took the route past Glendale for a change.", "Always good to get a few steps in."],
-	["I think we passed on Beach Avenue earlier.", "Popped downtown for an errand."],
-	["Might walk the promenade again later.", "Any good plans for the afternoon?"],
-	["Managed a longer walk today.", "Heading home before the weather turns."],
-]
+const Dialogue = preload("res://resident_customer_dialogue.json").data
 
 var game: Node
 var last_slot := -1
@@ -67,7 +45,7 @@ func discover(peer: int, index: int) -> void:
 		return
 	var owner := profile(peer)
 	if not owner.has("resident_phone"):
-		owner.resident_phone = {"contacts": {}, "next": clock() + randf_range(20.0, 60.0), "serial": 0}
+		owner.resident_phone = {"contacts": {}, "next": clock() + cooldown("first"), "serial": 0}
 	var phone: Dictionary = owner.resident_phone
 	var id: String = People.CUSTOMERS[index]
 	if phone.contacts.has(id):
@@ -76,11 +54,13 @@ func discover(peer: int, index: int) -> void:
 	game.campaign.changed()
 
 
-func append(phone: Dictionary, contact: Dictionary, text: String, outgoing := false, offer := {}) -> Dictionary:
+func append(phone: Dictionary, contact: Dictionary, text: String, outgoing := false, offer := {}, template := "") -> Dictionary:
 	phone.serial = int(phone.serial) + 1
 	var entry := {"id": phone.serial, "minute": clock(), "text": text, "outgoing": outgoing}
 	if not offer.is_empty():
 		entry.offer = offer
+	if not template.is_empty():
+		entry.template = template
 	contact.thread.append(entry)
 	if contact.thread.size() > 32:
 		contact.thread.pop_front()
@@ -132,54 +112,84 @@ func tick() -> void:
 		return
 	var crew = game.campaign.crew
 	var peers: Array = crew.people.keys() if crew.on_server() else [crew.my_id()]
-	var changed := false
+	peers.shuffle()
 	for peer: int in peers:
-		var phone := phone_for(peer)
-		if not phone.is_empty() and now >= float(phone.next):
-			changed = send_message(peer) or changed
-	if changed:
-		game.campaign.changed()
+		if send_message(peer):
+			game.campaign.changed()
+			break
+
+
+func cooldown(category: String) -> float:
+	var bounds: Array = Dialogue.timing[category]
+	return randf_range(float(bounds[0]), float(bounds[1]))
+
+
+func has_pending_request(now: float) -> bool:
+	for player: Dictionary in game.campaign.ledger.state.progression.values():
+		var contacts: Dictionary = player.get("resident_phone", {}).get("contacts", {})
+		for contact: Dictionary in contacts.values():
+			for entry: Dictionary in contact.thread:
+				var offer: Dictionary = entry.get("offer", {})
+				if offer.get("status") == "offered" and float(offer.deadline) > now:
+					return true
+	return false
+
+
+func customer_line(phone: Dictionary, contact: Dictionary, state: String, details: Dictionary) -> void:
+	var id: String = People.CUSTOMERS[int(contact.index)]
+	var personality: String = Dialogue.personalities.get(id, "friendly")
+	var lines: Array = Dialogue.styles[personality][state]
+	var options := range(lines.size())
+	var excluded := 0
+	for offset in range(contact.thread.size() - 1, -1, -1):
+		var recent: String = contact.thread[offset].get("template", "")
+		if recent.begins_with(state + ":"):
+			var previous := int(recent.get_slice(":", 1))
+			if previous in options:
+				options.erase(previous)
+				excluded += 1
+		if excluded >= mini(3, lines.size() - 1):
+			break
+	var selection: int = options.pick_random()
+	var text: String = lines[selection]
+	text = text.replace("{place}", str(details.place)).replace("{quantity}", str(int(details.quantity)))
+	text = text.replace("{grade}", "%s cannabis" % People.GRADES[int(details.grade)])
+	append(phone, contact, text, false, details if state == "request" else {}, "%s:%d" % [state, selection])
 
 
 func send_message(peer: int) -> bool:
 	var phone := phone_for(peer)
-	if phone.is_empty() or phone.contacts.is_empty():
+	var now := clock()
+	var ledger = game.campaign.ledger
+	if phone.is_empty() or now < float(phone.next) or now < float(ledger.state.resident_message_next) \
+			or not active().is_empty() or legacy_active():
 		return false
-	var available: Array = phone.contacts.values().filter(
-		func(contact: Dictionary) -> bool: return clock() >= float(contact.get("next", 0.0)))
-	if available.is_empty():
-		return false
-	var market: Dictionary = game.warehouse_market.market()
-	var eligible: Array = available.filter(func(contact: Dictionary) -> bool:
-		return int(market.customers.get(People.CUSTOMERS[int(contact.index)], {}).get("sales", 0)) > 0)
-	var contact: Dictionary = eligible.pick_random() if not eligible.is_empty() and randf() < .67 else available.pick_random()
-	var index := int(contact.index)
-	var relationship: Dictionary = market.customers.get(People.CUSTOMERS[index], {})
-	var offer := {}
-	if People.eligible(index) and int(relationship.get("sales", 0)) > 0 and active().is_empty() \
-			and randf() < .55 and not legacy_active():
-		var place := location(index)
-		if not place.is_empty():
-			offer = place
-			offer.grade = index % People.GRADES.size()
-			offer.quantity = randi_range(1, 2)
-			offer.deadline = clock() + People.DAY
-			offer.status = "offered"
-	var lines: Array = SOCIAL[index].duplicate()
-	if int(relationship.get("sales", 0)) > 0:
-		lines.append("Thanks for meeting up last time." if int(relationship.get("satisfaction", 50)) >= 50
-			else "If we trade again, I'd like to try a different grade.")
-	var message: String = lines.pick_random()
-	if not contact.thread.is_empty() and contact.thread.back().text == message:
-		lines.erase(message)
-		message = lines.pick_random()
-	if not offer.is_empty():
-		message = "Can you meet me at %s? I'm looking for %d %s." % [
-			offer.place, offer.quantity, People.GRADES[int(offer.grade)]]
-	append(phone, contact, message, false, offer)
-	phone.next = clock() + randf_range(90.0, 210.0)
-	contact.next = clock() + randf_range(360.0, 720.0)
-	return true
+	var customers: Dictionary = game.warehouse_market.market().customers
+	var available: Array = phone.contacts.values()
+	available.shuffle()
+	for contact: Dictionary in available:
+		var index := int(contact.index)
+		if not People.eligible(index) or now < float(contact.get("next", 0.0)):
+			continue
+		var relationship: Dictionary = customers.get(People.CUSTOMERS[index], {})
+		if int(relationship.get("sales", 0)) == 0:
+			continue
+		if has_pending_request(now):
+			return false
+		var offer := location(index)
+		if offer.is_empty():
+			continue
+		offer.grade = index % People.GRADES.size()
+		offer.quantity = randi_range(1, 2)
+		offer.deadline = now + float(Dialogue.timing.window)
+		offer.status = "offered"
+		customer_line(phone, contact, "request", offer)
+		phone.next = now + cooldown("phone")
+		ledger.state.resident_message_next = phone.next
+		contact.next = now + cooldown("resident")
+		return true
+	phone.next = now + cooldown("retry")
+	return false
 
 
 func legacy_active() -> bool:
@@ -220,10 +230,11 @@ func perform(peer: int, value: Variant) -> void:
 		if state.get("owner", "") != game.campaign.profile_key(peer) or int(state.get("id", -1)) != value[2]:
 			return
 		finish("cancelled")
-	elif verb in ["accept", "decline"] and offer.status == "offered" and float(offer.deadline) >= clock():
+	elif verb in ["accept", "decline"] and offer.status == "offered" and float(offer.deadline) > clock():
 		if verb == "decline":
 			offer.status = "declined"
-			append(phone, contact, "I can't make it this time.", true)
+			append(phone, contact, Dialogue.player.declined, true)
+			customer_line(phone, contact, "declined", offer)
 		else:
 			if not active().is_empty() or legacy_active() or not People.eligible(int(contact.index)):
 				return
@@ -233,13 +244,14 @@ func perform(peer: int, value: Variant) -> void:
 			offer.status = "accepted"
 			var state := offer.duplicate()
 			state.point = stop.point
-			state.deadline = clock() + People.DAY
+			state.deadline = clock() + float(Dialogue.timing.window)
 			state.owner = game.campaign.profile_key(peer)
 			state.id = message.id
 			state.index = contact.index
 			game.campaign.ledger.state.resident_meetup = state
 			apply_route(state)
-			append(phone, contact, "I'll meet you there.", true)
+			append(phone, contact, Dialogue.player.accepted, true)
+			customer_line(phone, contact, "accepted", offer)
 	else:
 		return
 	game.campaign.changed()
@@ -260,9 +272,10 @@ func finish(status: String) -> void:
 			entry.offer.status = status
 			break
 	if not contact.is_empty():
-		var line := "Thanks for meeting me." if status == "completed" else (
-			"I have to cancel our meetup." if status == "cancelled" else "I had to head off. Maybe another time.")
-		append(phone, contact, line, status == "cancelled")
+		if status == "cancelled":
+			append(phone, contact, Dialogue.player.cancelled, true)
+		else:
+			customer_line(phone, contact, status, state)
 	game.town_residents.clear_meetup(index)
 	game.campaign.ledger.state.resident_meetup = {}
 

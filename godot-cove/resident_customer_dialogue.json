@@ -1,0 +1,186 @@
+{
+  "timing": {
+    "first": [
+      60,
+      140
+    ],
+    "phone": [
+      160,
+      360
+    ],
+    "resident": [
+      720,
+      1440
+    ],
+    "retry": [
+      45,
+      105
+    ],
+    "window": 1440
+  },
+  "personalities": {
+    "rick": "tersely",
+    "tyler": "casual",
+    "sarah": "friendly",
+    "linda": "measured",
+    "dave": "tersely",
+    "mark": "casual",
+    "emily": "friendly",
+    "daniel": "measured",
+    "jessica": "casual",
+    "robert": "measured",
+    "amanda": "friendly",
+    "frank": "tersely",
+    "carol": "friendly",
+    "ben": "casual",
+    "helen": "measured",
+    "michael": "tersely",
+    "priya": "measured",
+    "chris": "casual",
+    "olivia": "friendly",
+    "george": "tersely"
+  },
+  "player": {
+    "accepted": "I'll meet you there.",
+    "declined": "I can't make it this time.",
+    "cancelled": "I have to cancel our meetup."
+  },
+  "styles": {
+    "tersely": {
+      "request": [
+        "meet {place}? need {quantity} × {grade}",
+        "{quantity} {grade}. {place} work?",
+        "you free for {place}? {quantity} × {grade}",
+        "got {quantity} {grade} for a meetup at {place}?",
+        "{place}. looking for {quantity} {grade}. you in?",
+        "can you bring {quantity} × {grade} to {place}?",
+        "hey. {quantity} {grade} at {place}?",
+        "quick meetup? {place}, {quantity} × {grade}",
+        "need {quantity} {grade} today. meet at {place}?",
+        "{quantity} × {grade} if you're headed to {place}."
+      ],
+      "accepted": [
+        "got it. heading over.",
+        "works. see you there.",
+        "ok. i'll wait at {place}."
+      ],
+      "completed": [
+        "got it. thanks.",
+        "cheers. trade's done.",
+        "all sorted. thanks for coming."
+      ],
+      "declined": [
+        "ok. another time.",
+        "got it. i'm off then.",
+        "no worries. skipping this one."
+      ],
+      "expired": [
+        "time's up. had to go.",
+        "couldn't wait any longer. catch you later.",
+        "calling this one. window's closed."
+      ]
+    },
+    "friendly": {
+      "request": [
+        "Hey! Could we meet at {place}? I'd take {quantity} × {grade}.",
+        "Hi again! Up for a quick stop at {place} with {quantity} × {grade}?",
+        "Hey there, are you able to bring {quantity} × {grade} to {place}?",
+        "Good to hear from you last time. Can we do {quantity} × {grade} at {place}?",
+        "Hey! If you've got {quantity} × {grade}, I can meet you at {place}.",
+        "Any chance we can meet at {place} for {quantity} × {grade}?",
+        "Hi! I'd like to pick up {quantity} × {grade}. Does {place} work?",
+        "Could you swing by {place} with {quantity} × {grade}? I'd appreciate it.",
+        "Hey, can we set up another pickup? {quantity} × {grade} at {place} would be great.",
+        "Quick question: could I meet you at {place} for {quantity} × {grade}?"
+      ],
+      "accepted": [
+        "Perfect, I'll see you at {place}!",
+        "Thanks for confirming. I'll head over.",
+        "Sounds great. I'll be there when you arrive."
+      ],
+      "completed": [
+        "Thanks for making the trip!",
+        "Appreciate it. Glad we could meet.",
+        "Thanks for bringing the order by."
+      ],
+      "declined": [
+        "No problem at all. Thanks for letting me know!",
+        "All good. We'll leave it for another day.",
+        "That's fine with me. Maybe next time!"
+      ],
+      "expired": [
+        "I couldn't stay any longer, so I headed out.",
+        "Sorry we missed each other. I can't make it now.",
+        "The meetup window passed. Let's try another day."
+      ]
+    },
+    "casual": {
+      "request": [
+        "yo, {quantity} × {grade} at {place}? lmk",
+        "hey hey, got {quantity} × {grade} for {place}?",
+        "u around {place} later? after {quantity} × {grade}",
+        "down to meet at {place}? looking for {quantity} × {grade}",
+        "yoo can we do {quantity} × {grade} over at {place}",
+        "any chance of {quantity} × {grade} at {place} today?",
+        "hiya, {place} for {quantity} × {grade} sound good?",
+        "real quick: {quantity} × {grade} if i meet you at {place}?",
+        "if you're headed to {place} anyway, can i get {quantity} × {grade}?",
+        "hey, thinking {quantity} × {grade}. can you do {place}?"
+      ],
+      "accepted": [
+        "sweet, i'll head over now",
+        "bet. see ya at {place}",
+        "cool cool, i'll wait there"
+      ],
+      "completed": [
+        "nice, thanks for the hookup",
+        "ty! that was quick",
+        "all good, got what i came for"
+      ],
+      "declined": [
+        "all good, no stress",
+        "kk, maybe another day",
+        "fair enough, i'll leave it"
+      ],
+      "expired": [
+        "gotta bounce, time ran out",
+        "had to bail on the meetup, catch you later",
+        "missed the window, heading out now"
+      ]
+    },
+    "measured": {
+      "request": [
+        "Hello. I'd like to arrange a pickup of {quantity} × {grade} at {place}. Are you available?",
+        "Would {place} suit you for a meetup? I'm looking for {quantity} × {grade}.",
+        "If you have {quantity} × {grade} available, I can collect it at {place}.",
+        "I'd like to reserve {quantity} × {grade} for a pickup at {place}, if convenient.",
+        "Could we arrange a short meetup at {place} for {quantity} × {grade}?",
+        "Checking your availability for {quantity} × {grade}. I can meet at {place}.",
+        "I'm interested in another order of {quantity} × {grade}. Can we use {place}?",
+        "I can wait at {place} if you're able to bring {quantity} × {grade}.",
+        "Could you confirm whether {quantity} × {grade} is available for pickup at {place}?",
+        "I'd prefer to collect {quantity} × {grade} in person. Does {place} suit you?"
+      ],
+      "accepted": [
+        "Confirmed. I'll make my way to {place}.",
+        "Thank you. I'll wait at the agreed stop.",
+        "Understood. I'll see you at the meetup point."
+      ],
+      "completed": [
+        "Received. Thank you for meeting me.",
+        "The order is complete. I appreciate your time.",
+        "Everything is accounted for. Thank you."
+      ],
+      "declined": [
+        "Understood. I'll make other plans.",
+        "Thank you for replying. I'll hold off.",
+        "Very well. We can arrange another time."
+      ],
+      "expired": [
+        "The agreed time has passed, so I'm calling off the pickup.",
+        "I'm closing this request. We can arrange another later.",
+        "I was unable to wait any longer. The meetup has expired."
+      ]
+    }
+  }
+}

@@ -3,6 +3,43 @@ extends SceneTree
 var failures := 0
 
 
+func verify_badges(phone: Control, screenshots: String) -> void:
+	var original: Vector2 = phone.size
+	var saved_count: int = phone.unread
+	for viewport in [Vector2(640, 360), original]:
+		phone.size = viewport
+		phone.update_placement()
+		phone.unread = 1
+		phone.show_screen("Home")
+		await process_frame
+		await process_frame
+		var icon: Button
+		for candidate in phone.body.find_children("*", "Button", true, false):
+			if candidate.tooltip_text == "Messages":
+				icon = candidate
+				break
+		var badge := icon.get_node_or_null("NotificationBadge") as Label
+		check(badge != null and badge.visible and badge.text == "1", "The Messages tile shows its unread count")
+		if badge == null:
+			continue
+		check(badge.size.is_equal_approx(Vector2(20, 20)), "Single-digit badge stays round at each phone scale")
+		check(is_equal_approx(badge.position.x + badge.size.x, icon.size.x + 6.0) and badge.position.y == -6.0,
+			"Badge straddles the top-right corner of the icon")
+		check(badge.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and badge.vertical_alignment == VERTICAL_ALIGNMENT_CENTER,
+			"Badge text is centered")
+		phone.set_notification_badge(icon, 12)
+		await process_frame
+		check(badge.size.x > 20.0 and badge.size.y == 20.0, "Double-digit badge widens without growing taller")
+		if not screenshots.is_empty() and DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(screenshots.path_join("Badge-%d.png" % viewport.x))
+		phone.set_notification_badge(icon, 0)
+		check(not badge.visible, "A badge with no unread messages is hidden")
+	phone.unread = saved_count
+	phone.size = original
+	phone.update_placement()
+
+
 func _initialize() -> void:
 	exercise.call_deferred()
 
@@ -81,6 +118,7 @@ func exercise() -> void:
 	shannon.interact()
 	check(phone.profile.get_value("phone", "mowing_payments", []).size() == 1, "Mowing payment was recorded twice")
 	phone.show_phone()
+	await verify_badges(phone, screenshot_dir)
 	phone.show_screen("Contacts")
 	var search: LineEdit = phone.body.get_node("ContactSearch")
 	var results: VBoxContainer = phone.body.get_node("ContactResults")

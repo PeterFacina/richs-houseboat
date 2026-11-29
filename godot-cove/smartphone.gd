@@ -386,15 +386,38 @@ func build_home(appearance: int) -> void:
 		icon.add_theme_stylebox_override("pressed", surface(tile_color.darkened(.18), radius, 6))
 		var caption := label(tile, app, 11)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if app == "Messages" and unread + resident_ui.total_unread() > 0:
-			var badge := PanelContainer.new()
-			badge.position = Vector2(34, -3)
-			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			badge.add_theme_stylebox_override("panel", surface(Color("#a62642"), 10, 3))
-			icon.add_child(badge)
-			label(badge, str(unread + resident_ui.total_unread()), 11)
+		set_notification_badge(icon, unread + resident_ui.total_unread() if app == "Messages" else 0)
 	if preview:
 		button(body, "Back to design preview", func(): show_screen("Design Preview"))
+
+
+func set_notification_badge(icon: Button, count: int) -> void:
+	var badge := icon.get_node_or_null("NotificationBadge") as Label
+	if count <= 0:
+		if badge != null:
+			badge.hide()
+		return
+	if badge == null:
+		badge = Label.new()
+		badge.name = "NotificationBadge"
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.add_theme_font_size_override("font_size", 11)
+		badge.add_theme_color_override("font_color", Color.WHITE)
+		badge.add_theme_stylebox_override("normal", surface(Color("#cf243b"), 10, 0))
+		icon.add_child(badge)
+		badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		badge.z_index = 1
+	badge.text = str(count)
+	const HEIGHT := 20.0
+	const OVERHANG := 6.0
+	var width := maxf(HEIGHT, ceilf(badge.get_minimum_size().x) + 11.0)
+	badge.offset_left = OVERHANG - width
+	badge.offset_right = OVERHANG
+	badge.offset_top = -OVERHANG
+	badge.offset_bottom = HEIGHT - OVERHANG
+	badge.show()
 
 
 func app_icon(index: int) -> Texture2D:
