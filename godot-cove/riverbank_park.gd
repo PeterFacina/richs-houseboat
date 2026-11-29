@@ -20,7 +20,7 @@ const PARKING_DEPTH := 8.65
 const PARKING_AISLE := Vector2(50.2, 52.9)
 const PARKING_TAPERS := Vector2(26.5, 79.5)
 const STREET_HALF_WIDTH := 3.4
-const PARKING_ROWS := [38.2, 42.4, 46.5, PARKING_AISLE.x, PARKING_AISLE.y, 56.3, 59.6, 63.0, 66.3]
+const PARKING_ROWS := [42.4, 46.5, 56.3, 59.6, 63.0]
 const LOOKOUT_EDGE := [
 	Vector2(16, 11.7), Vector2(20, 10.3), Vector2(25.8, 9.5), Vector2(30.4, 6.05),
 	Vector2(35.4, 8.32), Vector2(41, 9.35), Vector2(49.9, 8.52), Vector2(53.2, 8.52),
@@ -383,13 +383,18 @@ func parking_hatch(surface: SurfaceTool, outline: Array) -> void:
 		start = minf(start, a.x)
 		finish = maxf(finish, a.x)
 		parking_stripe(surface, a, b, .10)
+	# Inset the clipping edges so diagonal paint cannot double up on the border.
+	var inset := Geometry2D.offset_polygon(PackedVector2Array(outline), -.105)
+	if inset.is_empty():
+		return
+	var inner := inset[0]
 	for i in ceili((finish - start + 2.1) / .81):
 		var station := start - 1.7 + float(i) * .81
 		var a := Vector2(station, 3.1)
 		var b := a + Vector2(2.2, 6.0)
 		var hits: Array[Vector2] = []
-		for j in outline.size():
-			var hit: Variant = Geometry2D.segment_intersects_segment(a, b, outline[j], outline[(j + 1) % outline.size()])
+		for j in inner.size():
+			var hit: Variant = Geometry2D.segment_intersects_segment(a, b, inner[j], inner[(j + 1) % inner.size()])
 			if hit is Vector2:
 				hits.append(hit)
 		if hits.size() == 2 and hits[0].distance_to(hits[1]) > .16:

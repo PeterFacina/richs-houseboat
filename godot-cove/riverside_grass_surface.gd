@@ -5,6 +5,7 @@ const Roads = preload("res://deep_river_roads.gd")
 const CivicParking = preload("res://deep_river_civic_parking.gd")
 const PublicWorks = preload("res://public_works.gd")
 const EssoPlaza = preload("res://deep_river_esso_plaza.gd")
+const RoadPlaza = preload("res://deep_river_road_plaza.gd")
 const LamurePlayground = preload("res://lamure_playground.gd")
 const CELL := 32.0
 const CLEARANCE := .35
@@ -209,7 +210,7 @@ func occupied(point: Vector2, extra := 0.0) -> bool:
 			and (polygon_blocks(point, PackedVector2Array(CivicParking.LOT), extra) \
 			or polygon_blocks(point, PackedVector2Array(CivicParking.APRON), extra))) \
 			or PublicWorks.cleared_for_construction(Vector3(point.x, 0, point.y)) \
-			or EssoPlaza.clears_tree(point):
+			or EssoPlaza.clears_tree(point) or RoadPlaza.covers(point):
 		return true
 	for route: Dictionary in driveways.near(driveways.occupied, point):
 		var closest := Geometry2D.get_closest_point_to_segment(point, route.entry, route.end)

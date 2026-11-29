@@ -11,6 +11,7 @@ const GLENDALE_CORNER := Vector2(17974.9162, 13428.5562)
 
 var roads: RefCounted
 var driveways: RefCounted
+var site_access: Callable
 var walks: Dictionary
 var corner_walks: Dictionary
 var curbs: Dictionary
@@ -35,9 +36,10 @@ static func curb_strength(edges: Array, station: float, side: float) -> float:
 
 
 func build(parent: Node3D, network: RefCounted, drives: RefCounted,
-		concrete_scan: Texture2D, asphalt_scan: Texture2D, terrain: Material) -> void:
+		concrete_scan: Texture2D, asphalt_scan: Texture2D, terrain: Material, access: Callable) -> void:
 	roads = network
 	driveways = drives
+	site_access = access
 	connect_corners()
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://champlain_sidewalk.gdshader")
@@ -319,6 +321,7 @@ func walk_heights(inside: Vector2, outside: Vector2, drive: float, raised: float
 	for point: Vector2 in [inside, inside.lerp(outside, .5), outside]:
 		var native := height_at(point)
 		var height := native + lerpf(.026, .045, drive)
+		height = lerpf(.097 + native, height, site_access.call(point))
 		row.append(at_level(point, lerpf(height, maxf(native + .014, raised), ramp * drive)))
 	return row
 
@@ -336,7 +339,7 @@ func edge_ramp(section: Array, span, edge: Vector2, station: float) -> float:
 
 
 func driveway_ramp(point: Vector2) -> float:
-	var free := 1.0
+	var free: float = site_access.call(point)
 	for route: Dictionary in driveways.near(driveways.occupied, point):
 		var closest := Geometry2D.get_closest_point_to_segment(point, route.entry, route.end)
 		free = minf(free, smoothstep(1.54, 2.38, point.distance_to(closest)))
