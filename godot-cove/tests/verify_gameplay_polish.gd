@@ -292,8 +292,11 @@ func network_weather() -> void:
 		check(not game.cheats.environment.allowed(), "Guest can invoke the environment debugger")
 	campaign.remote_ship = {"work_minutes": 761.0}
 	campaign.receive_weather(received, host_clock)
+	game.pause_menu.disable_weather_effects.button_pressed = true
 	game.shannon_job.update_clock(.8)
 	check(is_equal_approx(float(state.work_minutes), 761.0) and game.weather_fx.sample.is_equal_approx(old_sample), "Guest changed host clock or displayed divergent weather")
+	check(game.river.weather_sample == Vector4.ZERO, "Guest displayed weather with local effects disabled")
+	game.pause_menu.disable_weather_effects.button_pressed = false
 	campaign.crew = host
 	guest.stop()
 	host.stop()
@@ -335,6 +338,7 @@ func visual_weather() -> void:
 		check(image.save_png(destination.path_join("houseboat-polish-" + stage[2] + ".png")) == OK, "Screenshot failed")
 		if stage[0] == Weather.HEAVY:
 			check(game.weather_fx.rain.emitting, "Outdoor GPU rain did not emit")
+			await visual_weather_override()
 	var roof := StaticBody3D.new()
 	game.add_child(roof)
 	roof.global_position = player.global_position + Vector3.UP * 2.8
@@ -344,6 +348,42 @@ func visual_weather() -> void:
 	game.shannon_job.update_clock(.20)
 	check(not game.weather_fx.rain.emitting and not game.weather_fx.rain.visible, "Sheltered GPU rain remained visible")
 	print("OpenGL clear, heavy rain, morning fog, night storm and covered rain checked.")
+
+
+func visual_weather_override() -> void:
+	var fx = game.weather_fx
+	var sample_before: Vector4 = fx.sample
+	var wind_before: float = game.river.wave_wind
+	var old_rain: GPUParticles3D = fx.rain
+	check(fx.volumes[4].playing, "Heavy rain audio did not start")
+	game.cheats.disable_weather_effects.button_pressed = true
+	check(game.pause_menu.disable_weather_effects.button_pressed, "Settings did not reflect the F2 toggle")
+	for i in 20:
+		game.shannon_job.update_clock(.016)
+		await process_frame
+	check(not is_instance_valid(old_rain) and fx.rain == null, "Disabled GPU rain remained allocated")
+	check(game.river.weather_sample == Vector4.ZERO and game.river.weather_flash == 0.0,
+		"Weather still affected the local sky")
+	check(fx.sample.is_equal_approx(sample_before) and is_equal_approx(game.river.wave_wind, wind_before),
+		"Local preference altered gameplay weather")
+	for layer in fx.volumes:
+		check(not layer.playing, "Weather bed kept playing")
+	check(not fx.thunder.playing and fx.thunder_delay < 0.0, "Thunder was still active")
+	var config := ConfigFile.new()
+	check(config.load(game.pause_menu.SAVE) == OK and config.get_value("settings", "disable_weather_effects", false),
+		"The local weather preference was not saved")
+	var sample_start := Time.get_ticks_usec()
+	for i in 45:
+		game.shannon_job.update_clock(.016)
+		await process_frame
+	print("OpenGL rain with effects disabled frame mean: %.2f ms" % ((Time.get_ticks_usec() - sample_start) / 45000.0))
+	await RenderingServer.frame_post_draw
+	var path := OS.get_environment("TEMP").path_join("houseboat-polish-rain-disabled.png")
+	check(root.get_texture().get_image().save_png(path) == OK, "Disabled rain screenshot failed")
+	game.pause_menu.disable_weather_effects.button_pressed = false
+	game.shannon_job.update_clock(.20)
+	check(not game.cheats.disable_weather_effects.button_pressed and fx.rain != null and fx.rain.emitting,
+		"Weather effects did not resume from Settings")
 
 
 func exercise() -> void:
