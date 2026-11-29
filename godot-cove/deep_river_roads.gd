@@ -197,9 +197,10 @@ func build(map: Node3D, data: Dictionary, elevation: Callable, parking_mask: Tex
 	chunks.clear()
 
 
-func build_walkways(driveways: RefCounted, concrete: Texture2D, asphalt: Texture2D, terrain: Material) -> Walkways:
+func build_walkways(driveways: RefCounted, concrete: Texture2D, asphalt: Texture2D, terrain: Material,
+		site_access: Callable) -> Walkways:
 	var walks := Walkways.new()
-	walks.build(road_root, self, driveways, concrete, asphalt, terrain)
+	walks.build(road_root, self, driveways, concrete, asphalt, terrain, site_access)
 	walks.pedestrian_edges.append_array(champlain_walk_edges)
 	champlain_walk_edges.clear()
 	for span: Span in spans:

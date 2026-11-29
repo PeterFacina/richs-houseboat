@@ -121,6 +121,7 @@ var concrete_scan: ImageTexture
 var wood_scan: ImageTexture
 var windows: ShaderMaterial
 var esso_plaza: EssoPlaza
+var road_plaza: RoadPlaza
 var canopy_area := Rect2()
 var waterfront := Marina.new()
 var riverside_enabled := OS.get_cmdline_user_args().has("--riverside-poc")
@@ -845,9 +846,10 @@ func update_day_cycle(work_minutes: float) -> void:
 	landscape_environment.tonemap_exposure = light.exposure
 	windows.set_shader_parameter("evening", last_evening)
 	town_hall.set_evening(last_evening)
-	esso_plaza.glazing.set_shader_parameter("evening", last_evening)
+	esso_plaza.openings.glazing.set_shader_parameter("evening", last_evening)
+	road_plaza.storefront.glazing.set_shader_parameter("evening", last_evening)
 	for material: ShaderMaterial in [sky_paint, near_water, far_water, headpond_water, windows,
-			town_hall.glass, town_hall.glass_alt, esso_plaza.glazing]:
+			town_hall.glass, town_hall.glass_alt, esso_plaza.openings.glazing, road_plaza.storefront.glazing]:
 		material.set_shader_parameter("sun_direction", sun_direction)
 		material.set_shader_parameter("sky_zenith", light.zenith)
 		material.set_shader_parameter("sky_horizon", light.horizon)
@@ -909,7 +911,8 @@ func build_town(paving_texture: Texture2D, terrain: Material, brick: Texture2D,
 		world_grass_surface.index_roads(roads.spans)
 		world_grass_surface.index_buildings(meta)
 		world_grass_surface.driveways = buildings.driveways
-	town_walkways = roads.build_walkways(buildings.driveways, concrete_scan, asphalt_scan, terrain)
+	town_walkways = roads.build_walkways(buildings.driveways, concrete_scan, asphalt_scan, terrain,
+		RoadPlaza.sidewalk_clearance)
 	pedestrian_entries = buildings.residential.pedestrian_entries
 	windows = buildings.windows
 	bind_day_sky(windows)
@@ -920,10 +923,11 @@ func build_town(paving_texture: Texture2D, terrain: Material, brick: Texture2D,
 	esso_plaza = EssoPlaza.new()
 	add_child(esso_plaza)
 	esso_plaza.build(ground_height, asphalt_scan, concrete_scan, brick)
-	bind_day_sky(esso_plaza.glazing)
-	var road_plaza := RoadPlaza.new()
+	bind_day_sky(esso_plaza.openings.glazing)
+	road_plaza = RoadPlaza.new()
 	add_child(road_plaza)
 	road_plaza.build(ground_height, asphalt_scan, concrete_scan, brick, GRAVEL_SCAN)
+	bind_day_sky(road_plaza.storefront.glazing)
 	return buildings.driveways
 
 

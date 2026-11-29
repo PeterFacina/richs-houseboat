@@ -30,6 +30,11 @@ These are required workflow steps, not optional suggestions. They do not overrid
 - In the PR, record the implementation agent/model if known, base revision, guides consulted, actual verification and outstanding playtests. For issue-linked tasks use `Fixes #NUMBER` (replace NUMBER with the actual issue number) on its own line when the PR is intended to resolve it. Do not merge without human approval. A passing startup check is not gameplay acceptance.
 - These rules apply to all coding agents. Cloud agents may use equivalent Git and source-search tools when Windows tools are unavailable. Do not claim checks were run if they were not.
 
+## Building development
+
+- Follow the [building sites and street connections guide](docs/systems/BUILDING-SITES.md) when adding or changing buildings and their access. Reuse the shared Esso reflective glazing for new exterior windows and glass doors and bind it to the world lighting.
+- Join materials and geometry without coplanar overlaps or intersecting parking markings. Align roads, curb cuts, sidewalks and ramps to sampled terrain, use the established collision layers, and verify the site from above and at street level.
+
 ## Living knowledge
 
 - At task start query current GitHub issues and PRs (including drafts); never rely on issue numbers or open/closed status copied into guides. Check relevant PR diffs for overlap. See [living knowledge](docs/LIVING-KNOWLEDGE.md) for portable commands and offline fallback.

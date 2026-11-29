@@ -8,13 +8,17 @@ const FOOTPRINTS := ["243973060", "243973056", "243973062", "1427195575"]
 const ORIGIN := Vector2(18085.82, 13437.18)
 const ALONG := Vector2(-.78, .62578)
 const FRONT := Vector2(-.62578, -.78)
+const EAST_ACCESS := Vector2(-48, 56.8)
+const WEST_ACCESS := Vector2(72, 71.7)
+const POST_ACCESS := Vector2(-62, 56.0)
 const LOT := Rect2(-52, -4, 135, 70)
 const POST := Rect2(-99, 17, 45, 37)
 
 var ground: Callable
 var asphalt: Material
 var concrete: Material
-var glass := Kit.paint(Color("#344d55"), .34)
+var storefront := preload("res://deep_river_storefront_glazing.gd").new(Color("#d8dad5"))
+var car_glass := Kit.paint(Color("#344d55"), .34)
 var frames := Kit.paint(Color("#d8dad5"))
 var metal := Kit.paint(Color("#414849"))
 var stripes := Kit.paint(Color("#c7b990"))
@@ -25,9 +29,24 @@ var curb := Kit.paint(Color("#a49e91"))
 var solids := StaticBody3D.new()
 
 
-static func covers(point: Vector2) -> bool:
+static func local_point(point: Vector2) -> Vector2:
 	var delta := point - ORIGIN
-	var local := Vector2(delta.dot(ALONG), delta.dot(FRONT))
+	return Vector2(delta.dot(ALONG), delta.dot(FRONT))
+
+
+static func sidewalk_clearance(point: Vector2) -> float:
+	var local := local_point(point)
+	var clearance := 1.0
+	for access: Vector2 in [EAST_ACCESS, WEST_ACCESS, POST_ACCESS]:
+		if absf(local.y - access.y) < 9.0:
+			clearance = minf(clearance, smoothstep(3.5, 4.7, absf(local.x - access.x)))
+	return clearance
+
+
+static func covers(point: Vector2) -> bool:
+	var local := local_point(point)
+	if sidewalk_clearance(point) < 1.0:
+		return true
 	return LOT.has_point(local) or POST.has_point(local) \
 		or Rect2(-44, -32, 129, 34).has_point(local)
 
@@ -113,16 +132,17 @@ func build_plaza(stone_scan: Texture2D) -> void:
 	var road_layers := Roads.ROAD_LAYER | 1
 	paving(Vector2(-49, 1), Vector2(81, -4), Vector2(-52, 54), Vector2(83, 66),
 		.075, asphalt, road_layers)
-	# East and west curb cuts meet the existing Deep River Road grade.
-	for entrance: Vector2 in [Vector2(-48, 49), Vector2(72, 64)]:
-		strip(entrance, entrance + Vector2(0, 10), 8.0, .075, asphalt, road_layers, .03)
-	strip(Vector2(76, 48), Vector2(90, 48), 8.0, .075, asphalt, road_layers, .03)
+	# Driveway start edges meet the frontage edge of the lot mesh.
+	for access: Vector2 in [EAST_ACCESS, WEST_ACCESS]:
+		var left := access.x - 3.6
+		var right := access.x + 3.6
+		paving(Vector2(left, lot_front(left)), Vector2(right, lot_front(right)),
+			access - Vector2(3.6, .32), access + Vector2(3.6, .32),
+			.075, asphalt, road_layers, .047)
 	strip(Vector2(-44, 2), Vector2(80, -2.7), 3.4, .16, concrete, 1)
 	strip(Vector2(-39, 54), Vector2(65, 64), 2.6, .12, concrete, 1)
 	strip(Vector2(-36, 52.7), Vector2(64, 62), 1.45, .14, soil, 1)
 	strip(Vector2(-36, 51.9), Vector2(64, 61.2), .22, .19, curb, 1)
-	strip(Vector2(76, 21), Vector2(81, 40), 3.8, .11, shrub)
-	strip(Vector2(75, 21), Vector2(80, 40), .22, .18, curb, 1)
 	for x in range(-38, -32):
 		strip(Vector2(x, 15), Vector2(x + 2.7, 19), .10, .101, stripes)
 	for x in range(-34, 66, 10):
@@ -131,9 +151,10 @@ func build_plaza(stone_scan: Texture2D) -> void:
 		lamp(Vector2(x, 29.0), 6.5, false)
 	for x in [-32.0, 25.0, 63.0]:
 		lamp(Vector2(x, 58 + x * .093), 4.4, true)
-	rail(Vector2(-42, 48), Vector2(-42, 60))
-	rail(Vector2(-38.5, 48), Vector2(-38.5, 60))
-	strip(Vector2(-40.25, 47), Vector2(-40.25, 61), 3.3, .085, concrete, 1)
+	# The landing is on the lot side of the mapped sidewalk.
+	strip(Vector2(-38.4, 48), Vector2(-38.4, 54.75), 2.65, .088, concrete, 1, .13)
+	rail(Vector2(-39.7, 48.3), Vector2(-39.7, 53.45))
+	rail(Vector2(-37.1, 48.3), Vector2(-37.1, 53.45))
 	for x in [-20.0, 18.0, 43.0]:
 		strip(Vector2(x, 12), Vector2(x + 7, 17), .045, .081, patch)
 	for z in [9.0, 24.0, 35.0, 48.0]:
@@ -173,6 +194,10 @@ func build_plaza(stone_scan: Texture2D) -> void:
 	build_garden()
 
 
+static func lot_front(x: float) -> float:
+	return lerpf(54.0, 66.0, (x + 52.0) / 135.0)
+
+
 func build_garden() -> void:
 	var green := Kit.paint(Color("#365f52"))
 	var bags := Kit.paint(Color("#cbc7ac"))
@@ -200,17 +225,22 @@ func build_post_office(brick: Material) -> void:
 	var y := grade(Vector2(-76, post_front))
 	paving(Vector2(-94, 36), Vector2(-55, 43), Vector2(-99, 54), Vector2(-54, 53),
 		.073, asphalt, road_layers)
-	strip(Vector2(-62, 52), Vector2(-62, 59), 6.5, .073, asphalt, road_layers, .031)
-	stalls(Vector2(-91, 51), 8, Vector2(2.4, -4.4))
+	paving(Vector2(-65.5, 53.26), Vector2(-58.5, 53.1),
+		POST_ACCESS - Vector2(3.5, .16), POST_ACCESS + Vector2(3.5, .16),
+		.073, asphalt, road_layers, .048)
+	stalls(Vector2(-91, 51), 7, Vector2(2.4, -4.4))
 	for x in range(-68, -62):
 		strip(Vector2(x, 45), Vector2(x + 2.5, 50), .11, .108, stripes)
 	for x in [-68.0, -64.0, -60.0]:
 		var z := 44.8
 		block(Vector3(x, grade(Vector2(x, z)) + .36, z),
 			Vector3(.1, .72, .1), Kit.paint(Color("#a4b959")))
-	block(Vector3(-77, y - .93, 27.4), Vector3(31, 3.25, 21.2), concrete, true)
-	block(Vector3(-77, y + 2.14, 27.4), Vector3(31, 3.7, 21.2), brick, true)
-	block(Vector3(-63, y + 2.14, 39), Vector3(6, 3.7, 2.0), brick, true)
+	var foundation := Kit.paint(Color("#a6a49d"), .91)
+	# The foundation and brick meet at y + .55. The wing shares the same course.
+	block(Vector3(-77, y - 1.075, 27.4), Vector3(31, 3.25, 21.2), foundation, true)
+	block(Vector3(-77, y + 2.27, 27.4), Vector3(31, 3.44, 21.2), brick, true)
+	block(Vector3(-64.5, y - 1.075, 39), Vector3(6, 3.25, 2), foundation, true)
+	block(Vector3(-64.5, y + 2.27, 39), Vector3(6, 3.44, 2), brick, true)
 	block(Vector3(-77, y + 4.22, 28.1), Vector3(31.6, .6, 23.4), frames)
 	for x in range(-92, -61):
 		block(Vector3(x, y + 4.23, 39.82), Vector3(.033, .48, .035), concrete)
@@ -221,15 +251,15 @@ func build_post_office(brick: Material) -> void:
 	for z in [26.0, 32.0]:
 		window(Vector3(-92.54, y + 1.7, z), 4.0, 1.57, false, -PI / 2.0)
 	window(Vector3(-69, y + 1.48, 38.05), 2.0, 2.62, true)
-	panel("CANADA POST", Vector3(-63, y + 2.25, 40.05), 3.1, .68,
+	panel("CANADA POST", Vector3(-64.5, y + 2.25, 40.08), 3.1, .68,
 		Kit.paint(Color("#285585")))
-	strip(Vector2(-93, 41), Vector2(-61, 42.2), 2.35, .14, concrete, 1)
+	paving(Vector2(-93, 38), Vector2(-61.5, 38), Vector2(-93, 42.2), Vector2(-61.5, 43.2),
+		.14, concrete, 1, .095)
 	strip(Vector2(-95, 20), Vector2(-95, 41), 2.35, .14, concrete, 1)
 	strip(Vector2(-95, 41), Vector2(-93, 41), 2.35, .14, concrete, 1)
-	strip(Vector2(-67.7, 38), Vector2(-67.7, 44), 2.6, .13, concrete, 1)
 	rail(Vector2(-66.3, 40.4), Vector2(-66.3, 44.4))
 	rail(Vector2(-69.2, 40.4), Vector2(-69.2, 44.4))
-	strip(Vector2(-93.7, 20), Vector2(-93.7, 38), 1.48, .12, soil, 1)
+	strip(Vector2(-93.23, 20), Vector2(-93.23, 38), 1.30, .12, soil, 1)
 	for z in range(21, 39, 3):
 		plant(Vector2(-93.65, z), .61)
 	var tree := Vector2(-94, 29)
@@ -264,12 +294,7 @@ func build_post_office(brick: Material) -> void:
 
 
 func window(at: Vector3, width: float, height: float, door: bool, yaw := 0.0) -> void:
-	var frame := block(at, Vector3(width, height, .15), frames)
-	frame.rotation.y = yaw
-	Kit.box_at(frame, Vector3(0, .03, .085), Vector3(width - .15, height - .15, .034), glass)
-	Kit.box_at(frame, Vector3(0, 0, .11), Vector3(.07, height, .035), frames)
-	if not door:
-		Kit.box_at(frame, Vector3(0, -.18, .11), Vector3(width, .07, .035), frames)
+	storefront.add_opening(self, at, width, height, yaw, door)
 
 
 func panel(title: String, at: Vector3, width: float, height: float, material: Material,
@@ -333,7 +358,7 @@ func parked_car(at: Vector2) -> void:
 	var colors := ["#77909a", "#aaa8a0", "#925650", "#4d5865"]
 	var paint := Kit.paint(Color(colors[posmod(int(at.x), colors.size())]), .46)
 	block(base + Vector3.UP * .62, Vector3(1.82, .63, 4.3), paint, true)
-	block(base + Vector3.UP * 1.02, Vector3(1.57, .44, 2.14), glass)
+	block(base + Vector3.UP * 1.02, Vector3(1.57, .44, 2.14), car_glass)
 	block(base + Vector3.UP * 1.25, Vector3(1.52, .1, 1.78), paint)
 	for x in [-.87, .87]:
 		for z in [-1.38, 1.38]:

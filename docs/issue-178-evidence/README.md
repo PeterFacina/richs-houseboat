@@ -1,24 +1,18 @@
-# Deep River Road plaza and post office verification
+# Deep River Road plaza and Canada Post verification
 
-Both sites use the game's existing Deep River world coordinates and terrain sampling. The map replaces four generic building footprints with the detailed exteriors. The plaza and postal parking surfaces use the road and world collision layers. Parking paint is a separate visual surface. The site footprint also clears surveyed trees and excludes optional Riverside grass from the paved areas.
+Both sites use the existing Deep River street alignments and terrain sampler. The detailed exteriors replace four generic building footprints. The plaza and postal parking use road and world collision layers, with separate parking paint.
 
 ## Godot 4.7.2 Compatibility captures
 
-- [Overhead view of both sites and the surrounding streets](overhead.png)
-- [Street-level view across the plaza lot](plaza.png)
+- [Overhead view of both sites](overhead.png)
+- [Street-level storefronts and shared Esso glazing](plaza.png)
+- [Western vehicle entrance and Glendale verge](west-driveway.png)
+- [Eastern vehicle entrance and relocated ramp](east-driveway.png)
+- [Canada Post parking and foundation](post-markings.png)
 - [Street-level view of both Canada Post elevations](post-office.png)
 
-The cameras were placed in the built Deep River map using a temporary verification script. A baseline build using the map script from main confirmed the dedicated site was absent. Vertical physics probes sampled each route about one metre apart. The largest change in height between adjacent samples was 0.21 m on the Glendale access. These checks cover surface continuity along the sample paths. A drive and walk using player controls and a multiplayer playtest remain outstanding.
+Issue #180 was reproduced in the reported preview screenshots. Source inspection located the standalone asphalt and grass strips, road-spanning ramp, crossed parking paint and coincident foundation and brick faces. The corrected map was rendered with temporary cameras at daylight. The paint audit also found overlapping geometry at Esso's stall end lines and at Riverbank Park's hatch borders. Civic parking, Brockhouse Way, the marina, and the Champlain plaza's shader-drawn bays were reviewed in source. A full visual sweep of every parking lot in the playable region was not performed.
 
-| Route | Samples | Misses |
-| --- | ---: | ---: |
-| Eastern plaza entrance | 14 | 0 |
-| Western plaza entrance | 17 | 0 |
-| Glendale access | 17 | 0 |
-| Plaza parking aisle | 107 | 0 |
-| Storefront walkway | 124 | 0 |
-| Post office vehicle access | 7 | 0 |
-| Post office sidewalk | 22 | 0 |
-| Post office entrance approach | 6 | 0 |
+Vehicle and pedestrian route probes sample the built physics surfaces. A drive and walk with player controls and a multiplayer playtest remain outstanding.
 
-Storefront bay widths, roof and canopy depths, lamp and furniture dimensions, the postal setback and curb grades, and individual stall positions are estimates from the supplied views and the existing map. Unreadable storefront names are represented by their sign panels.
+Storefront bay widths, roof depths, fixture dimensions, driveway mouths and landing dimensions are estimates from the supplied views and the existing map. Unreadable shop signs use plain panels.

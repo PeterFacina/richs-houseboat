@@ -33,9 +33,7 @@ var cream := Kit.paint(Color("#b9ae98"))
 var white := Kit.paint(Color("#ece9df"))
 var red := Kit.paint(Color("#b72428"))
 var dark := Kit.paint(Color("#393a38"))
-var glazing := ShaderMaterial.new()
-var storefront_trim := Kit.paint(Color("#afa99d"), .35, .24)
-var door_hardware := Kit.paint(Color("#bbb9ad"), .27, .48)
+var openings := preload("res://deep_river_storefront_glazing.gd").new()
 
 
 static func clears_tree(point: Vector2) -> bool:
@@ -56,9 +54,6 @@ func build(elevation: Callable, asphalt: Texture2D, paving: Texture2D, brick: Te
 	concrete.albedo_texture = paving
 	concrete.uv1_triplanar = true
 	concrete.uv1_scale = Vector3.ONE * .5
-	glazing.shader = preload("res://deep_river_town_hall_glass.gdshader")
-	glazing.set_shader_parameter("tone", .78)
-	glazing.set_shader_parameter("reflection_strength", .43)
 
 	var pavement := ShaderMaterial.new()
 	pavement.shader = preload("res://deep_river_esso_asphalt.gdshader")
@@ -275,12 +270,12 @@ func build_restaurant_lot(asphalt: Material, brick_scan: Texture2D) -> void:
 	var parking_paint := Kit.paint(Color("#c6c1ad"))
 	for space in 11:
 		var z := -62.5 + float(space) * 2.65
-		surface(Rect2(32.8, z, 5.1, .09), .087, .087, parking_paint, 0)
-	surface(Rect2(37.85, -62.5, .09, 26.5), .087, .087, parking_paint, 0)
+		surface(Rect2(32.8, z, 5.05, .09), .087, .087, parking_paint, 0)
+	surface(Rect2(37.85, -62.5, .09, 26.59), .087, .087, parking_paint, 0)
 	for space in 4:
 		var x := 29.0 + float(space) * 2.9
-		surface(Rect2(x, -73.3, .09, 5.1), .087, .087, parking_paint, 0)
-	surface(Rect2(29, -73.3, 8.7, .09), .087, .087, parking_paint, 0)
+		surface(Rect2(x, -73.21, .09, 5.01), .087, .087, parking_paint, 0)
+	surface(Rect2(29, -73.3, 8.79, .09), .087, .087, parking_paint, 0)
 	parking_island(Vector2(27.8, -13.2), Vector2(5.2, 1.85))
 
 	# Keep the surveyed footprint. The dining-room awning ends at the brick service wing.
@@ -496,20 +491,8 @@ func build_restaurant_eaves(center: Vector3, material: Material, depth: float) -
 
 
 func glazed_opening(at: Vector3, width: float, height: float, heading := 0.0, door := false) -> void:
-	var trim := Kit.box_at(self, at, Vector3(width, height, .12), storefront_trim)
-	trim.rotation.y = heading
-	# Opaque tinted glass masks the building shell. A recessed face catches daylight
-	# and the aluminum rails stay slightly proud of the pane.
-	var kick := .21 if door else .075
-	Kit.box_at(trim, Vector3(0, kick * .5 - .035, .061),
-		Vector3(width - .124, height - kick - .085, .025), glazing)
-	Kit.box_at(trim, Vector3(0, -.21 if door else -.38, .071),
-		Vector3(width - .112, .048, .033), storefront_trim)
-	if door:
-		var pull_x := width * .31
-		for y: float in [-.24, .05]:
-			Kit.box_at(trim, Vector3(pull_x, y, .105), Vector3(.05, .048, .092), door_hardware)
-		Kit.box_at(trim, Vector3(pull_x, -.095, .147), Vector3(.038, .34, .037), door_hardware)
+	openings.add_opening(self, at, width, height, heading, door)
+
 
 func build_restaurant_sign(fascia: Material, blue: Material) -> void:
 	var x := 27.8
