@@ -19,3 +19,24 @@ The five resident models were exported from Kolby's MPFB character project with 
 - Linda wears **Old Female Sweater** by **janexx**. [Shirts 02 asset pack](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) · [CC BY 2.5 Sweden](https://creativecommons.org/licenses/by/2.5/se/)
 
 Both garments were fitted to their characters, adjusted for clearance and exported as skinned glTF meshes. The licence links follow MakeHuman Community's [asset-pack licensing FAQ](https://static.makehumancommunity.org/assets/assetpacks/faq.html#what-does-cc0-and-cc-by-mean).
+
+## Town population expansion
+
+The fifteen residents added in the town expansion were exported from Kolby's `NPCs 2.blend` (MPFB V6). Body shapes, helper masks and clothing modifiers were baked for the game. The exports share the core MPFB and CC0 assets above, including MargaretToigo's wool pants, harem pants, flats, ballet flats, Mary Jane shoes, ankle boots and fisherman sweater, Cortu Johnstone's cargo pants and jean shorts, Namuhekam's male polo shirt, WDG's Scruffy Beard, RehmanPolanski's Viking Moustache and Joel Palmius's Crude T-shirt for Female. Quaternius supplies the shared idle and walking clips.
+
+The following adapted garments are credited under [CC BY 2.5 Sweden](https://creativecommons.org/licenses/by/2.5/se/) as linked by the [asset-pack licensing FAQ](https://static.makehumancommunity.org/assets/assetpacks/faq.html#what-does-cc0-and-cc-by-mean). The garments were fitted, baked and exported as skinned glTF meshes.
+
+| Resident | Garment | Creator | Source |
+| --- | --- | --- | --- |
+| Mark | Male Untucked Button-Down Shirt 1 | Elvaerwyn | [Shirts 02](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) |
+| Emily | Lace-up Blouse | punkduck | [Shirts 02](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) |
+| Daniel | Male Shirt and Tie Tucked 1 | Elvaerwyn | [Shirts 02](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) |
+| Robert | Knitted Sweater 01 | Mindfront | [Shirts 02](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) |
+| Amanda | Striped Shirt | EWS | [Shirts 02](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) |
+| Carol | Knitted Sweater 02 | Mindfront | [Shirts 02](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) |
+| Ben | Short-tail Camo Tee | DredNicolson | [Shirts 03](https://static.makehumancommunity.org/assets/assetpacks/shirts03.html) |
+| Helen | Old Female Sweater | janexx | [Shirts 02](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) |
+| Michael | Hooded Sweat Jacket 1 | Elvaerwyn | [Shirts 02](https://static.makehumancommunity.org/assets/assetpacks/shirts02.html) |
+| Priya | Ruffle Sleeve Peasant Blouse 1 | Elvaerwyn | [Shirts 03](https://static.makehumancommunity.org/assets/assetpacks/shirts03.html) |
+| Chris | Male Athletic Tank 1 | Elvaerwyn | [Shirts 03](https://static.makehumancommunity.org/assets/assetpacks/shirts03.html) |
+| Olivia | Tank Top 01 | Mindfront | [Shirts 03](https://static.makehumancommunity.org/assets/assetpacks/shirts03.html) |

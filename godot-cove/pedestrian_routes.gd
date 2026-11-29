@@ -27,6 +27,7 @@ var query := PhysicsShapeQueryParameters3D.new()
 var crossing_count := 0
 var crossing_links: Array[Vector2i] = []
 var seam_links: Array[Vector2i] = []
+var driveway_link := Vector2i(-1, -1)
 var floor_ray := PhysicsRayQueryParameters3D.new()
 var blocked_edges: Dictionary[Vector2i, float] = {}
 var block_clock := 0.0
@@ -171,6 +172,15 @@ func connect_seams(space: PhysicsDirectSpaceState3D) -> void:
 		if supported(space, a, b, Vector3.INF, Vector3.ZERO, true) and clear(space, a, b) and clear(space, b, a):
 			link(ends.x, ends.y)
 			seam_links.append(ends)
+			driveway_link = ends
+
+
+func passing_surface_height(space: PhysicsDirectSpaceState3D, point: Vector3) -> float:
+	var driveway := false
+	if driveway_link.x >= 0:
+		var center := Geometry3D.get_closest_point_to_segment(point, points[driveway_link.x], points[driveway_link.y])
+		driveway = center.distance_squared_to(point) < .65 * .65
+	return surface_height(space, point, false, driveway)
 
 
 func surface_height(space: PhysicsDirectSpaceState3D, point: Vector3, allow_road := false, driveway := false) -> float:

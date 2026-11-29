@@ -1044,7 +1044,7 @@ func tick_residents(delta: float) -> void:
 				if not pose.is_empty():
 					peers.append(pose)
 	town_residents.tick(delta, eye, peers,
-		not crew.is_guest(), campaign.remote_ship.get("pedestrians", PackedVector3Array()))
+		not crew.is_guest(), campaign.remote_pedestrians)
 
 
 func control_context() -> Backpack.ControlContext:

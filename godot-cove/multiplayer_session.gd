@@ -6,6 +6,7 @@ signal requested(peer: int, action: String, argument: Variant)
 signal command_received(throttle: float, rudder: float, center_wheel: bool)
 signal state_received(state: Dictionary, dock: int, captain: int, revision: int)
 signal ship_received(state: Dictionary)
+signal pedestrians_received(state: PackedVector3Array)
 signal weather_received(state: Dictionary, minute: float)
 signal result_received(message: String, board_at: int, use_boat: bool)
 signal rich_heard(line_id: String, toward: Vector3)
@@ -244,6 +245,21 @@ func rich_line(line_id: String, toward: Vector3) -> void:
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
 func share_ship(state: Dictionary) -> void:
 	ship_received.emit(state)
+
+
+func send_ship_state(state: Dictionary) -> void:
+	# A twenty-resident snapshot would push the live ship update over ENet's MTU.
+	# The reliable initial ship packet still includes the complete snapshot.
+	var residents: PackedVector3Array = state.get("pedestrians", PackedVector3Array())
+	state.erase("pedestrians")
+	share_ship.rpc(state)
+	share_pedestrians.rpc(residents)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 2)
+func share_pedestrians(state: PackedVector3Array) -> void:
+	if is_guest() and started:
+		pedestrians_received.emit(state)
 
 
 @rpc("authority", "call_remote", "reliable")
