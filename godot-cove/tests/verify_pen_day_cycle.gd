@@ -94,7 +94,7 @@ func verify_pen() -> void:
 	game.cabin.pen_in_hand = true
 	game.cabin.update_action(.02)
 	check(game.capture_crew_pose().get("use_item") == Props.Item.PEN, "Equipped pen is missing from player pose")
-	for index in 2:
+	for index in 5:
 		game.cabin.use_pen()
 		game.cabin.update_action(1.02)
 		var pose: Dictionary = game.capture_crew_pose()
@@ -102,6 +102,35 @@ func verify_pen() -> void:
 		game.cabin.update_action(1.4)
 		game.cabin.update_action(1.0)
 		check(game.cabin.high_until > game.cabin.clock and pen.owns(peer), "Use removed the pen or lost the high")
+		check(is_equal_approx(game.cabin.high_amount(), minf(1.0, (index + 1) * .28)), "Pen intensity did not accumulate or cap")
+		game.cabin.update_camera(5.0)
+		game.cabin.update_feedback(false)
+		var expected := ["Moderately High", "Very High", "Extremely High", "Extremely High", "Extremely High"]
+		check(game.cabin.high_stage.text.begins_with(expected[index]), "Pen intensity stage is incorrect")
+	var water_bus := AudioServer.get_bus_index(&"Water")
+	var water_effects := AudioServer.get_bus_effect_count(water_bus)
+	game.cabin.update_high_audio(1.0)
+	check(AudioServer.get_bus_effect_count(water_bus) == water_effects + 1, "High reverb did not attach to Water")
+	game.pause_menu.preferences.disable_high_audio = true
+	game.pause_menu.preferences.disable_high_camera = true
+	game.pause_menu.preferences.disable_high_distortion = true
+	game.pause_menu.preferences.disable_high_fringe = true
+	game.pause_menu.apply_settings()
+	check(AudioServer.get_bus_effect_count(water_bus) == water_effects, "Audio opt-out left reverb active")
+	var original_clock: float = game.cabin.clock
+	game.cabin.clock = game.cabin.high_until - game.cabin.HIGH_RECOVERY_SECONDS * .12
+	game.cabin.update_camera(5.0)
+	game.cabin.update_feedback(false)
+	check(game.cabin.high_stage.text.begins_with("Lightly High"), "Recovery skipped the light stage")
+	check(is_equal_approx(game.eye.fov, game.cabin.base_fov), "High camera opt-out changed base FOV")
+	check(game.cabin.vision_paint.get_shader_parameter("high_distortion") == 0.0, "Distortion opt-out left distortion active")
+	check(game.cabin.vision_paint.get_shader_parameter("high_fringe") == 0.0, "Chromatic aberration opt-out left fringing active")
+	game.cabin.clock = game.cabin.high_until
+	game.cabin.update_camera(5.0)
+	game.cabin.update_feedback(false)
+	check(not game.cabin.high_meter.visible and not game.cabin.vision.visible, "Recovery left the high presentation active")
+	game.cabin.clock = original_clock
+	game.cabin.high_until = original_clock
 	var restored := Ledger.new()
 	check(restored.load_file() and restored.state.dab_pen.get("space") == "carried", "Carried pen did not survive the save")
 	pen.request("drop")

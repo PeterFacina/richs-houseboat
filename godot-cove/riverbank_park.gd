@@ -247,6 +247,9 @@ func build_river_walk(park: Node3D, grit: Texture2D, concrete: Texture2D) -> voi
 	var walk := Kit.mesh_at(park, path_mesh.commit(), Vector3.ZERO, finish)
 	walk.name = "GazeboRiverWalk"
 	walk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Navigation samples the finished path mesh, including the lookout paving.
+	walk.create_trimesh_collision()
+	walk.get_child(0).collision_layer = 1 << 19
 
 
 func record_walk(path: PackedVector2Array, lift: float) -> void:

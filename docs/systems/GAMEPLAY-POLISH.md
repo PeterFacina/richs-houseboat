@@ -20,6 +20,8 @@ Weather layers on top of existing solar, sky, and water lighting. Rain gradually
 
 ## Environmental audio
 
+The local high effect adds a small amount of reverb to the Water, Weather and Ambience buses while active. Pause **Settings** saves the high visual intensity and independent options for screen distortion, camera sway and FOV pulsation, chromatic aberration, and altered audio effects on the local PC. The intensity meter remains visible with these presentation options disabled.
+
 The local camera hears the closest mapped riverbank through one reusable spatial emitter. Quiet lapping fades with distance and has an 80 m cutoff. The existing wave sampler advances a separate freshwater splash at local crests with enough height and rise. Calm water and sheltered banks keep the quiet lapping bed. Hull lapping takes priority alongside the boat, and prop wash follows thrust. The Swisha spillway remains a separate spatial source. See [asset credits](../../godot-cove/GAME%20GUIDE%20AND%20ASSET%20CREDITS.md#environmental-audio) for the field recordings.
 
 Wind and rain levels follow the synchronized weather sample. The recorded wind bed fades to silence at calm wind levels. Heavy rain blends into a separate bed as precipitation grows. Recent host lightning events trigger one spatial thunder sound with a delay based on each camera's distance from the strike. Late-join snapshots establish the event counter without playing old strikes. Roof checks, vehicle occupancy, and houseboat cabin detection reduce and low-pass outdoor water and weather. Rain under cover uses its own quieter bed. A Master limiter caps combined peaks at -1 dBFS.
@@ -32,13 +34,15 @@ In a Godot debug build, the solo player or crew host can open **F2 → Environme
 
 ## Deep River residents
 
-Twenty fictional residents leave residential entrances in the morning, walk to stops along connected sidewalks and waterfront paths, and return home in the evening. Stable house assignments come from the mapped entrances and walkable approaches. Departure times vary by resident, day and weekend. When a player is near or has a clear view of an entrance, the resident waits before appearing or stepping out of view. House interiors are implicit.
+Rick, Tyler, Sarah, Linda and Dave start near Godfather’s Pizza, Giant Tiger, downtown Champlain Street and Riverbank Park. A resident chooses a destination by traversable path length, heading and recent stops, then follows the route to the end before pausing. Journeys target 100–300 m, with shorter walks on smaller connected sidewalks and longer ones up to 500 m where available.
 
-[Town residents](../../godot-cove/town_residents.gd) controls departures, walking, pauses and recovery. [Pedestrian routes](../../godot-cove/pedestrian_routes.gd) builds its graph from mapped walk surfaces, using the residential builder's front entrances. Route candidates keep home walkups clear of traffic lanes. When a resident finds a blocked link, the host removes it from all routes until a collision check confirms it has reopened. Residents turn for home at the next sidewalk point when their evening schedule starts. Each physics frame handles route selection for one of four resident groups. Distant residents update less frequently, and avatars are animated close to the local player. The host owns resident motion on crew trips and sends positions and headings with ship state, including the reliable initial packet.
+[Town residents](../../godot-cove/town_residents.gd) keeps the destination, waypoint and remaining distance on the host. Walkers carry their speed through waypoints, slow for obstacles and sidestep on verified walking surfaces. They wait for players and vehicles to clear, and try an alternate route to the same destination if a static obstruction closes an edge. Route planning is staggered. Distant walkers keep simulating, and the five [MPFB avatars](../../godot-cove/pedestrians/pedestrian_avatar.gd) animate near the local player. Ship state carries positions, headings and velocities, including in the reliable initial packet.
 
-Routes cover connected pieces of the existing sidewalks and Riverbank Park paths. The Laurier and Deep River Road crossing markings currently lack connected walk approaches on both sides of the graph. Crossing coverage needs map work. Dialogue, persistent relationships, activity-specific routines and weather responses remain future work.
+[Pedestrian routes](../../godot-cove/pedestrian_routes.gd) joins occupied seams only where physics probes confirm continuous sidewalk, park paving or the Town Hall driveway apron. The marked Laurier and Deep River Road crossings still lack usable approaches on both sides. Downtown, the waterfront and isolated residential sidewalks therefore remain distinct where there is no verified connection.
 
-Run `res://tests/verify_town_residents.gd` with isolated APPDATA containing `houseboat-144`. The full-world fixture checks resident distribution, departures, actual walking, shared blocked-route recovery, repeat trips through the afternoon, evening returns, and late-join state over ENet.
+In a debug build, press **Shift+F7** in Solo or as host to toggle the graph overlay. Graph colors distinguish connected components, labels identify mapped stops, brighter lines show active routes and red marks blocked links.
+
+Run `res://tests/verify_town_residents.gd` with isolated APPDATA containing `houseboat-144`. The fixture runs twenty simulated minutes and reports journeys, waypoint movement, route recovery, graph connectivity and simulation cost. It also checks face-to-face passing, retargeted animation and late-join state over ENet.
 
 ## Implementation files
 

@@ -34,6 +34,7 @@ const Regions = preload("res://river_regions.gd")
 const Helicopter = preload("res://river_helicopter.gd")
 const SoloSaves = preload("res://solo_saves.gd")
 const TennisMatch = preload("res://marina_tennis_match.gd")
+const RegionalTravel = preload("res://regional_travel_state.gd")
 const CREW_JOURNAL := "user://ottawa_multiplayer_catches.json"
 const BITE_WINDOW := 2.27
 const WINDUP := 0.19
@@ -151,6 +152,9 @@ var notebook_mouse_mode := Input.MOUSE_MODE_CAPTURED
 var offer_mouse_mode := Input.MOUSE_MODE_CAPTURED
 var graphics := preload("res://river_graphics.gd").new()
 var teleport_dialog: ConfirmationDialog
+var region_travel_dialog: ConfirmationDialog
+var region_gateway_id := ""
+var region_gateway_cooldown_until := 0.0
 var teleport_destination: ChartDestination
 var can_return_to_boat := false
 var swimming := false
@@ -167,6 +171,7 @@ var pen_drop_pressed := false
 var pen_use_pressed := false
 var tennis_previous_gear := Backpack.NONE
 var ignition_hold := -1.0
+var performance_trace := OS.get_cmdline_user_args().has("--performance-trace")
 var ignition_prompt: Label
 var ignition_ring: IgnitionRing
 var mower := LawnMower.new()
@@ -182,6 +187,7 @@ var multiplayer_trip := false
 var solo_slot := 0
 var lobby: Lobby
 var leaving_trip := false
+var regional_transfer_in_progress := false
 @export var launch_boat_scene: PackedScene = preload("res://launch_houseboat.tscn")
 
 
@@ -248,6 +254,11 @@ func _ready() -> void:
 	random.randomize()
 	campaign = Campaign.new()
 	var new_trip := campaign.load_trip(self)
+	RegionalTravel.restore_campaign(campaign.ledger)
+	if not RegionalTravel.has_arrival():
+		var saved_region := RegionalTravel.saved_region(campaign.ledger.profile_id()) if multiplayer_trip else \
+			str(campaign.ledger.state.get("region_id", RegionalTravel.DEFAULT_REGION))
+		RegionalTravel.select(saved_region)
 	var saved_story: Dictionary = campaign.ledger.state.rich_story
 	river = DeepRiverMap.new()
 	add_child(river)
@@ -316,6 +327,7 @@ func _ready() -> void:
 	read_journal()
 	build_story_ui()
 	make_chart()
+	make_region_travel_dialog()
 	stock = Stock.new(river)
 	stock.update(vessel.center)
 	build_fish_finder()
@@ -383,7 +395,7 @@ func _ready() -> void:
 	for car in marina_cars.cars:
 		movable.append(car.get_rid())
 	town_residents.setup(river.town_walkways.pedestrian_edges, river.waterfront_walk,
-		river.pedestrian_entries, river.ground_height, movable)
+		river.ground_height, movable)
 	campaign.story.setup_transport()
 	safety.setup(self)
 	hud.add_child(pause_menu)
@@ -396,9 +408,14 @@ func _ready() -> void:
 	add_child(helicopter)
 	helicopter.setup(self)
 	campaign.story.restore_local()
+	var regional_arrival := RegionalTravel.consume_arrival()
+	if regional_arrival.is_empty():
+		resume_saved_region_vehicle()
+	else:
+		apply_region_arrival(regional_arrival)
 	refresh_story_ui()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if multiplayer_trip:
+	if multiplayer_trip and not campaign.crew.started:
 		open_multiplayer_lobby()
 	if is_instance_valid(loading_layer):
 		loading_layer.hide()
@@ -442,6 +459,8 @@ func save_trip() -> String:
 	if campaign.crew.is_guest():
 		return ""
 	campaign.story.remember_local()
+	if marina_cars.active < 0:
+		campaign.ledger.state.erase("regional_vehicle")
 	campaign.story.save_vehicle_poses()
 	campaign.ledger.save_file()
 	return campaign.ledger.error
@@ -501,6 +520,11 @@ func build_tension_display() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if OS.is_debug_build() and is_instance_valid(town_residents) and event is InputEventKey \
+			and event.pressed and not event.echo and event.shift_pressed and event.physical_keycode == KEY_F7:
+		town_residents.toggle_route_debug()
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(quest_debugger) and quest_debugger.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -630,7 +654,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if properties.panel.visible or notebook.visible or story_offer.visible:
 		return
 	if skill_screen.panel.visible or campaign.boats_menu.visible or pause_menu.visible or fish_guide.visible \
-			or teleport_dialog.visible or backpack.inventory.visible or cheats.visible:
+			or teleport_dialog.visible or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
+			or backpack.inventory.visible or cheats.visible:
 		return
 	if flying or mower.rider != null:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F4:
@@ -767,6 +792,13 @@ func camera_mode() -> String:
 
 
 func _physics_process(delta: float) -> void:
+	var trace_start := Time.get_ticks_usec() if performance_trace else 0
+	var trace_interaction := trace_start
+	var trace_locomotion := trace_start
+	var trace_environment := trace_start
+	var trace_gameplay := trace_start
+	var trace_campaign := trace_start
+	var trace_simulation := trace_start
 	camera_motion.restore(eye)
 	clock += delta
 	var wants_flight := campaign.crew.mode == "solo" and cheats.flight.button_pressed and not in_aircraft()
@@ -848,6 +880,8 @@ func _physics_process(delta: float) -> void:
 			campaign.helm()
 	interact_pressed = false
 	has_input = play_input()
+	if performance_trace:
+		trace_interaction = Time.get_ticks_usec()
 	walk_multiplier = cabin.walk_scale() * campaign.crewplay.movement_scale()
 	helicopter.tick(delta, has_input and get_window().has_focus() and not cabin.busy())
 	grounded_motion = false
@@ -871,6 +905,7 @@ func _physics_process(delta: float) -> void:
 		update_view()
 	else:
 		move_on_river(delta, (has_input or properties.aiming) and not cabin.busy())
+	update_region_gateway()
 	if mower.rider != null:
 		eye.rotation.x = pitch
 		mower.update_rider_camera(eye)
@@ -883,6 +918,8 @@ func _physics_process(delta: float) -> void:
 		or marina_cars.active >= 0 or mower.rider != null or campaign.amenities.seated() or campaign.dive.active)
 	marina_cars.step(delta, axis(KEY_W, KEY_S), axis(KEY_D, KEY_A), Input.is_physical_key_pressed(KEY_SPACE),
 		has_input and not cabin.busy())
+	if performance_trace:
+		trace_locomotion = Time.get_ticks_usec()
 	var viewpoint: Vector3 = vessel.center if aboard() else player.global_position
 	if vessel.visible and vessel.departed:
 		var behind := vessel.global_basis.z.slide(Vector3.UP).normalized()
@@ -902,6 +939,8 @@ func _physics_process(delta: float) -> void:
 		effects.break_surface(effects.on_water(roll, clock), .94, "splash")
 		notify_angling("A big fish rolled by the slick. Cast near the ripples.", 7.1)
 	stock.update(viewpoint)
+	if performance_trace:
+		trace_environment = Time.get_ticks_usec()
 	update_fish_finder(delta)
 	var free_hands := has_input and hands_available()
 	if rod_pressed:
@@ -915,12 +954,18 @@ func _physics_process(delta: float) -> void:
 		and rig.punch_elapsed >= rig.PUNCH_DURATION and (ground_motion if grounded_motion else player.velocity).length_squared() < .035 \
 		and not Input.is_action_pressed(&"interact") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	standing_idle.tick(delta, stationary, hands_available() and backpack.equipped == Backpack.NONE and not driving)
+	if performance_trace:
+		trace_gameplay = Time.get_ticks_usec()
 	campaign.tick(delta, has_input)
 	marina_cars.hide_drivers()
 	campaign.story.tick_transport(delta, has_input and not cabin.busy())
 	shannon_job.tick(delta, play_input() and can_talk_to_shannon())
+	if performance_trace:
+		trace_campaign = Time.get_ticks_usec()
 	if not multiplayer_trip or campaign.crew.started:
 		tick_residents(delta)
+	if performance_trace:
+		trace_simulation = Time.get_ticks_usec()
 	update_tennis(delta, has_input and get_window().has_focus())
 	camera_motion.update(eye, player, delta, camera_mode(),
 		ground_motion.length() if grounded_motion else 0.0, sprint_blend, crouch_camera_blend)
@@ -929,6 +974,19 @@ func _physics_process(delta: float) -> void:
 		campaign.mark_world()
 	regions.tick(delta)
 	safety.tick(delta)
+	if performance_trace:
+		var trace_end := Time.get_ticks_usec()
+		var total := trace_end - trace_start
+		if total >= 12000:
+			print("PHYSICS_TRACE total_ms=", float(total) / 1000.0,
+				" interaction_ms=", float(trace_interaction - trace_start) / 1000.0,
+				" locomotion_ms=", float(trace_locomotion - trace_interaction) / 1000.0,
+				" environment_ms=", float(trace_environment - trace_locomotion) / 1000.0,
+				" gameplay_ms=", float(trace_gameplay - trace_environment) / 1000.0,
+				" campaign_ms=", float(trace_campaign - trace_gameplay) / 1000.0,
+				" residents_ms=", float(trace_simulation - trace_campaign) / 1000.0,
+				" presentation_ms=", float(trace_end - trace_simulation) / 1000.0,
+				" mode=", camera_mode())
 
 
 func tick_residents(delta: float) -> void:
@@ -940,7 +998,7 @@ func tick_residents(delta: float) -> void:
 				var pose: Dictionary = crew.last_pose(peer)
 				if not pose.is_empty():
 					peers.append(pose)
-	town_residents.tick(delta, campaign.ledger.state.work_minutes, eye, clock, peers,
+	town_residents.tick(delta, eye, peers,
 		not crew.is_guest(), campaign.remote_ship.get("pedestrians", PackedVector3Array()))
 
 
@@ -986,6 +1044,7 @@ func _process(delta: float) -> void:
 func menu_blocks_play() -> bool:
 	return notebook.visible or story_offer.visible or properties.panel.visible or skill_screen.panel.visible \
 		or pause_menu.visible or backpack.inventory.visible or cheats.visible or campaign.controls_blocked() \
+		or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 		or (is_instance_valid(quest_debugger) and quest_debugger.panel.visible)
 
 
@@ -1058,6 +1117,7 @@ func can_use_fuel() -> bool:
 
 
 func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
+	var regional_before := player.global_position
 	if campaign.crew.mode != "solo":
 		cheats.flight.button_pressed = false
 		cheats.speed.button_pressed = false
@@ -1089,6 +1149,7 @@ func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
 		var jump_pressed := jump and not jump_was_held
 		jump_was_held = jump
 		walk_on_ground(delta, walk, jump_pressed)
+		enforce_player_region(regional_before)
 		return
 	reset_foot_stance()
 	var current := river.downstream(at, clock) * .35
@@ -1099,6 +1160,7 @@ func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
 	velocity.y = clampf((height - at.y) * 7.0, -2.8, 3.5)
 	player.velocity = player.velocity.lerp(velocity, 1.0 - exp(-delta * 9.0))
 	player.move_and_slide()
+	enforce_player_region(regional_before)
 	if walk.length_squared() > .08 and clock >= next_swim_ripple:
 		next_swim_ripple = clock + .42
 		var stroke := player.global_position - walk.normalized() * .38
@@ -1247,6 +1309,246 @@ func can_board_from_water() -> bool:
 
 func step_vessel(delta: float, rudder: float) -> void:
 	campaign.step_boat(delta, rudder)
+
+
+func enforce_player_region(previous: Vector3) -> void:
+	if river.permits_regional_motion(previous, player.global_position):
+		return
+	player.global_position = previous
+	player.velocity = Vector3.ZERO
+	player.reset_physics_interpolation()
+
+
+func make_region_travel_dialog() -> void:
+	region_travel_dialog = ConfirmationDialog.new()
+	region_travel_dialog.title = "Regional travel"
+	region_travel_dialog.ok_button_text = "Yes"
+	region_travel_dialog.cancel_button_text = "No"
+	MenuTheme.style_confirmation(region_travel_dialog)
+	region_travel_dialog.confirmed.connect(region_travel_confirmed)
+	region_travel_dialog.canceled.connect(func(): region_gateway_cooldown_until = clock + 2.0)
+	add_child(region_travel_dialog)
+
+
+func regional_travel_position() -> Vector3:
+	if marina_cars.active >= 0:
+		return marina_cars.cars[marina_cars.active].global_position
+	if driving or campaign.captain == campaign.crew.my_id():
+		return vessel.center
+	return player.global_position
+
+
+func regional_travel_mode() -> String:
+	return "river" if swimming or driving or campaign.captain == campaign.crew.my_id() else "road"
+
+
+func update_region_gateway() -> void:
+	if river.region.full_world or region_travel_dialog.visible:
+		return
+	var position := regional_travel_position()
+	var gateway := river.region.gateway_near(Vector2(position.x, position.z), regional_travel_mode())
+	if gateway.is_empty():
+		region_gateway_id = ""
+		return
+	var gateway_id := str(gateway.id)
+	if gateway_id == region_gateway_id or clock < region_gateway_cooldown_until:
+		return
+	region_gateway_id = gateway_id
+	var destination := str(gateway.destination_region).replace("_", " ").capitalize()
+	region_travel_dialog.dialog_text = "Travel to %s?" % destination
+	region_travel_dialog.set_meta("destination", destination)
+	region_travel_dialog.set_meta("gateway", gateway.duplicate(true))
+	region_travel_dialog.popup_centered(Vector2i(410, 150))
+	region_travel_dialog.get_cancel_button().grab_focus()
+
+
+func region_travel_confirmed() -> void:
+	var gateway: Dictionary = region_travel_dialog.get_meta("gateway", {})
+	if gateway.is_empty():
+		return
+	if campaign.crew.is_guest():
+		campaign.request("region_travel", gateway)
+	else:
+		authorize_region_travel(campaign.crew.my_id(), gateway)
+	region_gateway_cooldown_until = clock + 3.0
+
+
+func authorize_region_travel(peer: int, requested: Dictionary) -> void:
+	if regional_transfer_in_progress or campaign.crew.is_guest():
+		return
+	var gateway := river.region.gateway(str(requested.get("id", "")))
+	if gateway.is_empty() or str(gateway.get("destination_region", "")).is_empty():
+		campaign.tell(peer, "That regional route is not available.")
+		return
+	var mode := str(gateway.get("mode", "road"))
+	var actor_at := actor_region_position(peer)
+	var confirmed := river.region.gateway_near(Vector2(actor_at.x, actor_at.z), mode)
+	if confirmed.is_empty() or str(confirmed.id) != str(gateway.id):
+		campaign.tell(peer, "Return to the marked gateway to travel.")
+		return
+	var players := regional_transfer_party(peer, mode)
+	var vehicle := capture_region_vehicle(mode, peer)
+	if str(vehicle.get("kind", "foot")) != "foot" and not players.has(campaign.crew.my_id()):
+		players.append(campaign.crew.my_id())
+	var bundle := river.region.transfer_bundle(river.region.id, str(gateway.destination_region),
+		str(gateway.id), players, vehicle, campaign.revision)
+	bundle["arrival_xz"] = gateway.get("arrival_xz", [])
+	bundle["mode"] = mode
+	bundle["destination_landing"] = 3 if str(gateway.destination_region) == "swisha" else (4
+		if str(gateway.destination_region) == "chalk_river_labs" else 0)
+	regional_transfer_in_progress = true
+	for id: int in players:
+		if id != campaign.crew.my_id():
+			campaign.crew.transfer_region.rpc_id(id, bundle)
+	if players.has(campaign.crew.my_id()):
+		perform_region_transfer.call_deferred(bundle)
+	else:
+		regional_transfer_in_progress = false
+		campaign.tell(peer, "Regional transfer authorized.")
+
+
+func actor_region_position(peer: int) -> Vector3:
+	if peer == campaign.crew.my_id():
+		return regional_travel_position()
+	var actor := campaign.actor(peer)
+	return Vector3(actor.get("at", Vector3.INF))
+
+
+func regional_transfer_party(peer: int, mode: String) -> Array:
+	var result: Array = [peer]
+	var origin := actor_region_position(peer)
+	if mode == "river":
+		for id: int in campaign.crew.people:
+			var actor := campaign.actor(id)
+			if bool(actor.get("onboard", false)) and not result.has(id):
+				result.append(id)
+	elif mode == "road":
+		for id: int in campaign.crew.people:
+			if not result.has(id) and actor_region_position(id).distance_to(origin) <= 6.0:
+				result.append(id)
+	return result
+
+
+func capture_region_vehicle(mode: String, peer: int) -> Dictionary:
+	if mode == "road":
+		var which := marina_cars.drivers.find(peer)
+		if which >= 0:
+			var car = marina_cars.cars[which]
+			return {"kind":"car", "index":which, "heading":car.heading, "speed":car.speed, "driver":peer}
+	if mode == "river":
+		return {"kind":"boat", "craft":campaign.ledger.state.craft, "speed":vessel.speed}
+	return {"kind":"foot"}
+
+
+func perform_region_transfer(bundle: Dictionary) -> void:
+	if int(bundle.get("schema_version", 0)) != 2:
+		return
+	regional_transfer_in_progress = true
+	if multiplayer_trip:
+		RegionalTravel.save_region(campaign.ledger.profile_id(), str(bundle.destination_region))
+	else:
+		campaign.ledger.state["region_id"] = str(bundle.destination_region)
+	var arrival: Array = bundle.get("arrival_xz", [])
+	var transferring_vehicle: Dictionary = bundle.get("vehicle_state", {})
+	if str(transferring_vehicle.get("kind", "foot")) == "foot" and arrival.size() >= 2:
+		var arrival_y := river.ground_height(float(arrival[0]), float(arrival[1])) + .12
+		campaign.ledger.state.player_position = {"feet":[float(arrival[0]), arrival_y, float(arrival[1])],
+			"yaw":yaw, "pitch":pitch}
+	if not campaign.crew.is_guest():
+		campaign.story.remember_local()
+		campaign.story.save_vehicle_poses()
+		campaign.ledger.save_file()
+	RegionalTravel.capture_session(campaign.crew)
+	RegionalTravel.capture_campaign(campaign.ledger.state)
+	RegionalTravel.begin(bundle)
+	var next := (load("res://game_world.tscn") as PackedScene).instantiate()
+	next.multiplayer_trip = multiplayer_trip
+	next.solo_slot = solo_slot
+	next.show_loading_screen = true
+	get_tree().change_scene_to_node(next)
+
+
+func ferry_region_transfer(_peer: int, landing: int, destination_region: String) -> void:
+	var players: Array = campaign.crew.people.keys()
+	if players.is_empty():
+		players = [campaign.crew.my_id()]
+	var site: Dictionary = campaign.landings.sites[landing]
+	var bundle := river.region.transfer_bundle(river.region.id, destination_region,
+		"ferry_landing_%d" % landing, players,
+		{"kind":"boat", "craft":campaign.ledger.state.craft, "speed":0.0}, campaign.revision)
+	bundle["arrival_xz"] = [site.berth.x, site.berth.z]
+	bundle["mode"] = "river"
+	bundle["destination_landing"] = landing
+	for id: int in players:
+		if id != campaign.crew.my_id():
+			campaign.crew.transfer_region.rpc_id(id, bundle)
+	perform_region_transfer.call_deferred(bundle)
+
+
+func apply_region_arrival(bundle: Dictionary) -> void:
+	if bundle.is_empty():
+		return
+	var raw: Array = bundle.get("arrival_xz", [])
+	if raw.size() < 2:
+		return
+	var at := Vector3(float(raw[0]), 0.0, float(raw[1]))
+	at.y = river.ground_height(at.x, at.z) + .12
+	var vehicle: Dictionary = bundle.get("vehicle_state", {})
+	var landing := clampi(int(bundle.get("destination_landing", 0)), 0,
+		campaign.landings.sites.size() - 1)
+	# Regional arrivals use the existing authored landing as their stable anchor.
+	# Boats berth alongside it; road vehicles and pedestrians arrive on its shore-side
+	# staging point instead of at an arbitrary manifest coordinate.
+	if landing > 0 and str(vehicle.get("kind", "foot")) != "boat":
+		at = campaign.landings.sites[landing].stand
+		at.y = river.ground_height(at.x, at.z) + .12
+	match str(vehicle.get("kind", "foot")):
+		"boat":
+			campaign.set_moored(landing)
+			campaign.move_person(landing, true)
+			campaign.save_berth(landing)
+		"car":
+			var which := clampi(int(vehicle.get("index", 0)), 0, marina_cars.cars.size() - 1)
+			var car = marina_cars.cars[which]
+			car.global_position = at
+			car.heading = float(vehicle.get("heading", 0.0))
+			car.speed = 0.0
+			var driver := int(vehicle.get("driver", campaign.crew.my_id()))
+			marina_cars.assign_driver(driver, which)
+			if driver != campaign.crew.my_id():
+				player.global_position = at + Vector3.RIGHT.rotated(Vector3.UP, car.heading) * 2.4
+				player.velocity = Vector3.ZERO
+				player.reset_physics_interpolation()
+			campaign.ledger.state["regional_vehicle"] = {"region":river.region.id, "kind":"car",
+				"index":which, "xz":[at.x, at.z], "heading":car.heading, "driver":driver}
+		_:
+			player.global_position = at
+			player.velocity = Vector3.ZERO
+			player.reset_physics_interpolation()
+	# Suppress the destination's return prompt until the party has left its arrival
+	# area once. This prevents a boat berthed at a return gateway from immediately
+	# offering to undo the trip.
+	var arrival_position: Vector3 = vessel.center if str(vehicle.get("kind", "foot")) == "boat" else at
+	var arrival_gateway := river.region.gateway_near(Vector2(arrival_position.x, arrival_position.z),
+		str(bundle.get("mode", "road")))
+	region_gateway_id = str(arrival_gateway.get("id", ""))
+	region_gateway_cooldown_until = clock + 3.0
+	regional_transfer_in_progress = false
+	notify_angling("Arrived in %s." % str(bundle.destination_region).replace("_", " ").capitalize(), 4.0)
+
+
+func resume_saved_region_vehicle() -> void:
+	var saved: Dictionary = campaign.ledger.state.get("regional_vehicle", {})
+	var xz: Array = saved.get("xz", [])
+	if str(saved.get("region", "")) != river.region.id or str(saved.get("kind", "")) != "car" or xz.size() < 2:
+		return
+	var which := clampi(int(saved.get("index", 0)), 0, marina_cars.cars.size() - 1)
+	var car = marina_cars.cars[which]
+	car.global_position = Vector3(float(xz[0]), river.driving_height(float(xz[0]), float(xz[1])), float(xz[1]))
+	car.heading = float(saved.get("heading", 0.0))
+	car.speed = 0.0
+	var driver := int(saved.get("driver", campaign.crew.my_id()))
+	marina_cars.assign_driver(driver, which)
 
 
 func interact() -> void:

@@ -1,144 +1,158 @@
 extends Node3D
 
-const Avatar = preload("res://crew_avatar.gd")
-const Calendar = preload("res://mowing_routes.gd")
-const Idle = preload("res://character_idle.gd")
+const Avatar = preload("res://pedestrians/pedestrian_avatar.gd")
 const Routes = preload("res://pedestrian_routes.gd")
+const RouteDebug = preload("res://pedestrian_route_debug.gd")
 
-const NAMES := ["Mara Chen", "Eli Mercer", "Nadia Roy", "Gus Bell", "Jo Baptiste",
-	"Mae Walker", "Sam Patel", "Ruth Pelletier", "Owen Park", "Ana Silva", "Lee Martin",
-	"Tess Fraser", "Noah Grant", "Jean Leblanc", "Kim Nguyen", "Rose Haddad", "Alex Shah",
-	"Casey Brooks", "Ren Okafor", "June Kelly"]
-const OUTFITS := ["#81523d", "#665b77", "#416f77", "#776a44", "#684447",
-	"#38526e", "#566748", "#77604e", "#5d5351", "#596f75"]
+const NAMES := ["Rick", "Tyler", "Sarah", "Linda", "Dave"]
+const PACES := [1.15, 1.60, 1.35, .90, 1.25]
+# Godfather's Pizza, Giant Tiger, downtown Champlain, and two Riverbank Park walks.
+const LANDMARKS := [Vector2(17965, 13392), Vector2(17981, 13273), Vector2(17970, 13328),
+	Vector2(18070, 12860), Vector2(18185, 13092)]
 const ACTIVE_RADIUS := 85.0
-const SOLID_MASK := 1
-
-enum Phase { HOME, DEPARTING, ROAMING, RETREATING, RETURNING, ENTERING }
+const MIN_JOURNEY := 20.0
+const MAX_JOURNEY := 500.0
+const RECENT_SEGMENTS := 120
+const DESTINATION_MARKERS := {
+	"Godfather's Pizza": Vector2(17965.5, 13391.83),
+	"Giant Tiger": Vector2(17981.15, 13272.91),
+	"Champlain storefronts": Vector2(17966.21, 13327.66),
+	"Forest Avenue corner": Vector2(17967, 13406),
+	"Riverbank promenade": Vector2(18069.87, 12860.07),
+	"Waterfront lookout": Vector2(18191.12, 13088.3),
+	"Riverbank gazebo": Vector2(18219.37, 13123.35),
+	"Pier Road approach": Vector2(18024.4, 12648.8),
+	"Hillcrest sidewalk": Vector2(18143.62, 13320.08),
+}
 
 class Resident:
 	var avatar: Avatar
-	var idle := Idle.new()
 	var random := RandomNumberGenerator.new()
-	var home: Dictionary = {}
-	var home_node := -1
 	var node := -1
+	var destination := -1
 	var path := PackedInt64Array()
+	var distance_after_waypoint := PackedFloat32Array()
 	var next := 0
-	var phase := Phase.HOME
+	var remaining := 0.0
+	var travelled := 0.0
+	var recent_destinations := PackedInt32Array()
+	var recent_segments: Array[Vector2i] = []
+	var previous_direction := Vector3.ZERO
+	var retreating := false
+	var recovery_attempts := 0
 	var feet := Vector3.INF
 	var movement := Vector3.ZERO
 	var yaw := 0.0
 	var pace := 1.15
+	var speed := 0.0
 	var wait := 0.0
 	var blocked_for := 0.0
+	var yielding_for := 0.0
+	var distance_walked := 0.0
+	var planned_count := 0
 	var failed_plans := 0
-	var exterior_leg := false
-	var was_walking := false
-	var departure := 480.0
-	var curfew := 1230.0
+	var recoveries := 0
+	var abandoned := 0
+	var interrupted := false
+	var arrivals: Array[Dictionary] = []
 
 var routes := Routes.new()
 var residents: Array[Resident] = []
-var entrances: Array[Dictionary] = []
-var candidates: Array[Dictionary] = []
-var waterfront_nodes := {}
-var building_index := 0
 var initialized := false
 var frame := 0
 var ground: Callable
 var park_edges := PackedVector3Array()
 var town_edges := PackedVector3Array()
 var moving_bodies: Array[RID] = []
+var destinations: Dictionary[int, PackedInt32Array] = {}
+var named_stops: Dictionary[int, String] = {}
+var route_debug: RouteDebug
 
 
-func setup(edges: PackedVector3Array, waterfront: PackedVector3Array, homes: Array[Dictionary],
+func setup(edges: PackedVector3Array, waterfront: PackedVector3Array,
 		height: Callable, movable: Array[RID] = []) -> void:
 	ground = height
 	moving_bodies = movable
 	park_edges = waterfront
 	town_edges = edges
-	entrances = homes
 	for i in NAMES.size():
 		var resident := Resident.new()
 		resident.random.seed = hash(NAMES[i])
-		resident.pace = resident.random.randf_range(.94, 1.48)
-		resident.departure = resident.random.randf_range(420.0, 555.0)
-		resident.curfew = resident.random.randf_range(1170.0, 1300.0)
-		resident.wait = resident.random.randf_range(1.5, 27.0)
+		resident.pace = PACES[i]
+		resident.wait = resident.random.randf_range(.8, 4.0)
 		residents.append(resident)
 
 
-func prepare(spatial: PhysicsDirectSpaceState3D) -> void:
-	if routes.points.is_empty():
-		routes.build(town_edges, park_edges)
-
-		routes.query.exclude = moving_bodies
-		routes.connect_crossings(spatial, ground)
-		routes.query.exclude = []
-		routes.seal()
-		for i in range(0, park_edges.size(), 12):
-			for vertex in routes.near(park_edges[i], .15):
-				waterfront_nodes[routes.components[vertex]] = true
-		return
+func prepare(space: PhysicsDirectSpaceState3D) -> void:
+	routes.build(town_edges, park_edges)
 	routes.query.exclude = moving_bodies
-	var batch := mini(building_index + 32, entrances.size())
-	while building_index < batch:
-		var entry := entrances[building_index]
-		building_index += 1
-		var node := routes.home_link(entry, spatial, ground)
-		if node >= 0:
-			candidates.append({"entry": entry, "node": node, "order": hash("houseboat/" + entry.id)})
+	routes.connect_seams(space)
+	routes.connect_crossings(space, ground)
+	routes.seal()
+	for i in residents.size():
+		var landmark: Vector2 = LANDMARKS[i]
+		var center := Vector3(landmark.x, ground.call(landmark.x, landmark.y), landmark.y)
+		var resident := residents[i]
+		var nearest := INF
+		for node in routes.near(center, 35.0):
+			var point := routes.points[node]
+			var distance := point.distance_squared_to(center)
+			if distance < nearest and routes.districts[routes.components[node]].size() >= 24 \
+					and routes.clear(space, point, point):
+				resident.node = node
+				nearest = distance
+		if resident.node < 0:
+			push_warning("No clear pedestrian route near %s" % NAMES[i])
+			continue
+		resident.feet = routes.points[resident.node]
+		destinations[routes.components[resident.node]] = PackedInt32Array()
+	for label: String in DESTINATION_MARKERS:
+		var at: Vector2 = DESTINATION_MARKERS[label]
+		var center := Vector3(at.x, ground.call(at.x, at.y), at.y)
+		var best := -1
+		var distance := 24.0 * 24.0
+		for node in routes.near(center, 24.0):
+			var point := routes.points[node]
+			if destinations.has(routes.components[node]) and center.distance_squared_to(point) < distance \
+					and routes.clear(space, point, point):
+				best = node
+				distance = center.distance_squared_to(point)
+		if best >= 0:
+			named_stops[best] = label
+			destinations[routes.components[best]].append(best)
+	for district in destinations:
+		var stops := destinations[district]
+		# Fill in long connected stretches with spaced sidewalk and trail stops.
+		for node in routes.districts[district]:
+			var point := routes.points[node]
+			var spaced := true
+			for stop in stops:
+				if point.distance_squared_to(routes.points[stop]) < 34.0 * 34.0:
+					spaced = false
+					break
+			if spaced and routes.clear(space, point, point):
+				stops.append(node)
+		destinations[district] = stops
 	routes.query.exclude = []
-	if building_index < entrances.size():
-		return
-
-	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var waterfront_a := waterfront_nodes.has(routes.components[a.node])
-		var waterfront_b := waterfront_nodes.has(routes.components[b.node])
-		if waterfront_a != waterfront_b:
-			return waterfront_a
-		return a.order < b.order if a.order != b.order else a.entry.id < b.entry.id)
-	var by_cell := {}
-	var chosen: Array[Dictionary] = []
-	# Spread the household assignments across the available pedestrian districts.
-	for candidate in candidates:
-		var foot: Vector3 = candidate.entry.foot
-		var cell := Vector2i(floori(foot.x / 160.0), floori(foot.z / 160.0))
-		if not by_cell.has(cell):
-			by_cell[cell] = []
-		by_cell[cell].append(candidate)
-	while chosen.size() < residents.size():
-		var count := chosen.size()
-		for cell in by_cell:
-			var bucket: Array = by_cell[cell]
-			if not bucket.is_empty() and chosen.size() < residents.size():
-				chosen.append(bucket.pop_front())
-		if count == chosen.size():
-			break
-	for index in chosen.size():
-		var resident := residents[index]
-		resident.home = chosen[index].entry
-		resident.home_node = chosen[index].node
 	initialized = true
 
 
-func tick(delta: float, work_minutes: float, camera: Camera3D, clock: float, peers: Array[Dictionary],
-		authoritative: bool, incoming: PackedVector3Array) -> void:
+func tick(delta: float, camera: Camera3D, peers: Array[Dictionary], authoritative: bool,
+		incoming: PackedVector3Array) -> void:
 	if authoritative:
 		var space := get_world_3d().direct_space_state
 		if not initialized:
 			prepare(space)
-		if initialized:
-			routes.recheck_blocked_links(delta, space)
-			frame = (frame + 1) % 4
-			for i in residents.size():
-				var resident := residents[i]
-				var near_player := is_near_player(resident.feet, camera.global_position, peers)
-				var can_plan := frame == i % 4
-				if near_player or can_plan:
-					simulate(resident, delta if near_player else delta * 4.0, work_minutes, camera, peers, space, can_plan)
-				display(i, resident.feet, resident.movement, resident.yaw, camera.global_position, delta, clock)
+		routes.recheck_blocked_links(delta, space)
+		frame = (frame + 1) % 4
+		for i in residents.size():
+			var resident := residents[i]
+			var near_player := is_near_player(resident.feet, camera.global_position, peers)
+			if near_player or frame == i % 4:
+				simulate(resident, delta if near_player else delta * 4.0, space, frame == i % 4)
+			display(i, resident.feet, resident.movement, resident.yaw, camera.global_position, delta)
+		if is_instance_valid(route_debug):
+			route_debug.update_routes(delta, routes, residents)
 		return
 
 	for i in residents.size():
@@ -147,7 +161,7 @@ func tick(delta: float, work_minutes: float, camera: Camera3D, clock: float, pee
 		if incoming.size() == residents.size() * 2:
 			feet = incoming[i * 2]
 			motion = incoming[i * 2 + 1]
-		display(i, feet, Vector3(motion.y, 0, motion.z), motion.x, camera.global_position, delta, clock)
+		display(i, feet, Vector3(motion.y, 0, motion.z), motion.x, camera.global_position, delta)
 
 
 func snapshot() -> PackedVector3Array:
@@ -160,8 +174,18 @@ func snapshot() -> PackedVector3Array:
 	return result
 
 
-func is_near_player(at: Vector3, local_eye: Vector3, peers: Array[Dictionary]) -> bool:
-	if local_eye.distance_squared_to(at) < ACTIVE_RADIUS * ACTIVE_RADIUS:
+func toggle_route_debug() -> void:
+	if is_instance_valid(route_debug):
+		route_debug.queue_free()
+		route_debug = null
+	elif initialized and OS.is_debug_build():
+		route_debug = RouteDebug.new()
+		add_child(route_debug)
+		route_debug.build(routes, named_stops)
+
+
+func is_near_player(at: Vector3, eye: Vector3, peers: Array[Dictionary]) -> bool:
+	if eye.distance_squared_to(at) < ACTIVE_RADIUS * ACTIVE_RADIUS:
 		return true
 	for peer in peers:
 		if Vector3(peer.at).distance_squared_to(at) < ACTIVE_RADIUS * ACTIVE_RADIUS:
@@ -169,175 +193,249 @@ func is_near_player(at: Vector3, local_eye: Vector3, peers: Array[Dictionary]) -
 	return false
 
 
-func observed(at: Vector3, camera: Camera3D, peers: Array[Dictionary], space: PhysicsDirectSpaceState3D) -> bool:
-	var point := at + Vector3.UP * .9
-	var eye := camera.global_position
-	if eye.distance_squared_to(point) < 12.0 * 12.0:
+func simulate(resident: Resident, delta: float, space: PhysicsDirectSpaceState3D, can_plan := true) -> void:
+	var before := resident.feet
+	resident.movement = Vector3.ZERO
+	if resident.node < 0:
+		return
+	if resident.wait > 0.0:
+		resident.wait -= delta
+		return
+	if resident.retreating:
+		if advance(resident, routes.points[resident.node], delta, space, true):
+			resident.retreating = false
+			resident.path.clear()
+			resident.wait = .5
+		record_motion(resident, before, delta)
+		return
+	if resident.next >= resident.path.size():
+		if not can_plan or not plan(resident):
+			return
+
+	var time := delta
+	for step in 8:
+		var waypoint := int(resident.path[resident.next])
+		if not routes.graph.are_points_connected(resident.node, waypoint):
+			begin_recovery(resident)
+			break
+		var target := routes.points[waypoint]
+		var previous := resident.feet
+		var stopping := waypoint == resident.destination
+		if not advance(resident, target, time, space, stopping):
+			if resident.blocked_for >= 2.6:
+				routes.block_link(resident.node, waypoint)
+				begin_recovery(resident)
+			break
+		resident.recent_segments.append(segment(resident.node, waypoint))
+		if resident.recent_segments.size() > RECENT_SEGMENTS:
+			resident.recent_segments.pop_front()
+		resident.node = waypoint
+		resident.next += 1
+		if stopping:
+			record_motion(resident, before, delta)
+			arrive(resident)
+			return
+		# Consume only the time used to reach this waypoint. The next edge
+		# starts immediately even when the current edge is shorter than one step.
+		time -= previous.distance_to(resident.feet) / maxf(resident.speed, .001)
+		if time <= .0001:
+			break
+	record_motion(resident, before, delta)
+
+
+func plan(resident: Resident) -> bool:
+	resident.planned_count += 1
+	if resident.destination >= 0:
+		resident.path = routes.graph.get_id_path(resident.node, resident.destination)
+	else:
+		resident.path = choose_path(resident)
+	if resident.path.size() >= 2:
+		resident.destination = resident.path[-1]
+		resident.next = 1
+		resident.distance_after_waypoint.resize(resident.path.size())
+		resident.distance_after_waypoint[-1] = 0.0
+		for i in range(resident.path.size() - 2, -1, -1):
+			var distance := routes.points[resident.path[i]].distance_to(routes.points[resident.path[i + 1]])
+			resident.distance_after_waypoint[i] = resident.distance_after_waypoint[i + 1] + distance
+		resident.remaining = resident.distance_after_waypoint[0]
 		return true
-	if eye.distance_squared_to(point) < ACTIVE_RADIUS * ACTIVE_RADIUS and camera.is_position_in_frustum(point):
-		var sight := PhysicsRayQueryParameters3D.create(eye, point, SOLID_MASK)
-		if space.intersect_ray(sight).is_empty():
-			return true
-	for peer in peers:
-		var other := Vector3(peer.at) + Vector3.UP * 1.55
-		var offset := point - other
-		if offset.length_squared() < 12.0 * 12.0:
-			return true
-		if offset.length_squared() < ACTIVE_RADIUS * ACTIVE_RADIUS:
-			var horizontal := Vector3(offset.x, 0, offset.z).normalized()
-			var facing := Vector3.FORWARD.rotated(Vector3.UP, peer.yaw)
-			if horizontal.dot(facing) > .55:
-				var sight := PhysicsRayQueryParameters3D.create(other, point, SOLID_MASK)
-				if space.intersect_ray(sight).is_empty():
-					return true
+	resident.failed_plans += 1
+	resident.wait = 3.0
+	if resident.destination >= 0:
+		resident.recovery_attempts += 1
+		if resident.recovery_attempts >= 6:
+			resident.abandoned += 1
+			# Don't immediately pick the now inaccessible stop again.
+			remember_destination(resident)
+			reset_journey(resident)
 	return false
 
 
-func simulate(resident: Resident, delta: float, work_minutes: float, camera: Camera3D,
-		peers: Array[Dictionary], space: PhysicsDirectSpaceState3D, can_plan := true) -> void:
-	resident.movement = Vector3.ZERO
-	var today := floori(work_minutes / Calendar.MINUTES_PER_DAY)
-	var time := fposmod(work_minutes, Calendar.MINUTES_PER_DAY)
-	var late := resident.curfew + posmod(hash([resident.home_node, today]), 31) - 15
-	resident.wait = maxf(0.0, resident.wait - delta)
-	if resident.wait > 0.0:
-		return
-
-	match resident.phase:
-		Phase.HOME:
-			var weekend := 55.0 if posmod(today, Calendar.DAYS.size()) >= 5 else 0.0
-			var start := resident.departure + weekend + posmod(hash([today, resident.home_node]), 29) - 14
-			if resident.home.is_empty() or time < start or time >= late:
-				return
-			if observed(resident.home.door, camera, peers, space) or not routes.clear(space, resident.home.door, resident.home.door):
-				resident.wait = .7
-				return
-			resident.feet = resident.home.door
-			resident.yaw = atan2(-resident.home.out.x, -resident.home.out.z)
-			resident.phase = Phase.DEPARTING
-			resident.exterior_leg = false
-		Phase.DEPARTING, Phase.ENTERING:
-			walk_home(resident, delta, camera, peers, space)
-		Phase.RETREATING:
-			if advance(resident, routes.points[resident.node], delta, space):
-				resident.phase = Phase.ROAMING
-				resident.wait = resident.random.randf_range(.6, 2.4)
-		Phase.ROAMING, Phase.RETURNING:
-			walk_paths(resident, delta, time >= late or time < 240.0, space, can_plan)
-
-
-func walk_home(resident: Resident, delta: float, camera: Camera3D, peers: Array[Dictionary],
-		space: PhysicsDirectSpaceState3D) -> void:
-	var departing := resident.phase == Phase.DEPARTING
-	var step: Vector3 = resident.home.foot
-	if resident.exterior_leg:
-		step = routes.points[resident.home_node] if departing else Vector3(resident.home.door)
-
-	if advance(resident, step, delta, space):
-		if not resident.exterior_leg:
-			resident.exterior_leg = true
-		elif departing:
-			resident.node = resident.home_node
-			resident.phase = Phase.ROAMING
-		elif not observed(step, camera, peers, space):
-			resident.feet = Vector3.INF
-			resident.phase = Phase.HOME
-			resident.wait = resident.random.randf_range(3.0, 15.0)
-	if departing and resident.blocked_for > 2.5 and resident.exterior_leg:
-		resident.phase = Phase.ENTERING
-		resident.exterior_leg = false
-		resident.blocked_for = 0.0
+func choose_path(resident: Resident) -> PackedInt64Array:
+	var best := PackedInt64Array()
+	var best_score := -INF
+	for node in destinations[routes.components[resident.node]]:
+		if node == resident.node or resident.feet.distance_squared_to(routes.points[node]) > MAX_JOURNEY ** 2:
+			continue
+		var occupied := false
+		for other in residents:
+			if other != resident and (other.destination == node or other.feet.distance_squared_to(routes.points[node]) < 4.0):
+				occupied = true
+				break
+		if occupied:
+			continue
+		var path := routes.graph.get_id_path(resident.node, node)
+		var length := routes.path_distance(path)
+		if length < MIN_JOURNEY or length > MAX_JOURNEY:
+			continue
+		var score := 40.0 - maxf(0.0, 100.0 - length) * 1.7 - maxf(0.0, length - 300.0) * .10
+		score += resident.random.randf_range(0.0, 20.0)
+		if named_stops.has(node):
+			score += 9.0
+		if resident.recent_destinations.has(node):
+			score -= 38.0
+			if node == resident.recent_destinations[-1]:
+				score -= 32.0
+		var direction := (routes.points[path[1]] - routes.points[path[0]]).slide(Vector3.UP).normalized()
+		score += 16.0 * direction.dot(resident.previous_direction)
+		for i in range(1, mini(path.size(), 27)):
+			if resident.recent_segments.has(segment(path[i - 1], path[i])):
+				score -= .65
+		if score > best_score:
+			best_score = score
+			best = path
+	# Where the network forms a loop, use the other side on some trips.
+	if not best.is_empty() and resident.random.randf() < .35:
+		return routes.prefer_fresh_edges(best, resident.recent_segments, MAX_JOURNEY)
+	return best
 
 
-func walk_paths(resident: Resident, delta: float, return_home: bool,
-		space: PhysicsDirectSpaceState3D, can_plan: bool) -> void:
-	if resident.next >= resident.path.size():
-		if not can_plan:
-			return
-		if return_home and resident.node == resident.home_node:
-			resident.phase = Phase.ENTERING
-			resident.exterior_leg = false
-			return
-		var goal := resident.home_node if return_home else choose_destination(resident)
-		resident.path = routes.graph.get_id_path(resident.node, goal) if goal >= 0 else PackedInt64Array()
-		resident.next = 1
-		resident.phase = Phase.RETURNING if return_home else Phase.ROAMING
-		if resident.path.size() < 2:
-			resident.failed_plans += 1
-			resident.wait = resident.random.randf_range(.65, 1.45)
-			return
-		resident.failed_plans = 0
-	var next_node := int(resident.path[resident.next])
-	if not routes.graph.are_points_connected(resident.node, next_node):
-		retreat(resident)
-	elif advance(resident, routes.points[next_node], delta, space):
-		resident.node = next_node
-		resident.next += 1
-		if return_home and resident.phase == Phase.ROAMING:
-			# Finish the current edge before turning home from the next sidewalk point.
-			resident.path.clear()
-			resident.next = 0
-		elif resident.next == resident.path.size() and not return_home:
-			resident.wait = resident.random.randf_range(4.0, 15.0)
-	elif resident.blocked_for > 2.2:
-		routes.block_link(resident.node, next_node)
-		retreat(resident)
+func record_motion(resident: Resident, before: Vector3, delta: float) -> void:
+	var motion := resident.feet - before
+	resident.movement = motion / delta
+	var distance := motion.length()
+	resident.distance_walked += distance
+	if resident.destination >= 0:
+		resident.travelled += distance
+		if resident.retreating:
+			resident.remaining += distance
+		elif resident.next < resident.path.size() and resident.distance_after_waypoint.size() == resident.path.size():
+			resident.remaining = resident.distance_after_waypoint[resident.next] \
+				+ resident.feet.distance_to(routes.points[resident.path[resident.next]])
+	if distance > .002:
+		resident.previous_direction = motion.slide(Vector3.UP).normalized()
+		var yaw := atan2(-resident.previous_direction.x, -resident.previous_direction.z)
+		resident.yaw = rotate_toward(resident.yaw, yaw, delta * 4.0)
 
 
-func retreat(resident: Resident) -> void:
+func arrive(resident: Resident) -> void:
+	resident.arrivals.append({"node": resident.destination,
+		"distance": resident.travelled, "interrupted": resident.interrupted})
+	if resident.arrivals.size() > 64:
+		resident.arrivals.pop_front()
+	remember_destination(resident)
+	reset_journey(resident)
+	resident.wait = resident.random.randf_range(2.5, 6.0)
+	resident.speed = 0.0
+
+
+func remember_destination(resident: Resident) -> void:
+	resident.recent_destinations.append(resident.destination)
+	if resident.recent_destinations.size() > 4:
+		resident.recent_destinations.remove_at(0)
+
+
+func reset_journey(resident: Resident) -> void:
+	resident.destination = -1
 	resident.path.clear()
+	resident.distance_after_waypoint.clear()
 	resident.next = 0
-	resident.phase = Phase.RETREATING
+	resident.remaining = 0.0
+	resident.travelled = 0.0
+	resident.recovery_attempts = 0
+	resident.interrupted = false
+
+
+func begin_recovery(resident: Resident) -> void:
+	resident.retreating = true
+	resident.interrupted = true
+	resident.recoveries += 1
+	resident.recovery_attempts += 1
+	resident.speed = 0.0
 	resident.blocked_for = 0.0
 
 
-func choose_destination(resident: Resident) -> int:
-	var local := routes.districts[routes.components[resident.node]]
-	var base := routes.points[resident.home_node if resident.home_node >= 0 else resident.node]
-	var area := 330.0 if waterfront_nodes.has(routes.components[resident.node]) else 185.0
-	var minimum := 7.0 if resident.failed_plans >= 2 else 21.0
-	for attempt in 24:
-		var node := local[resident.random.randi_range(0, local.size() - 1)]
-		var goal := routes.points[node]
-		if goal.distance_squared_to(base) > area * area or goal.distance_squared_to(resident.feet) < minimum * minimum:
-			continue
-		var busy := false
-		for neighbour in residents:
-			if neighbour == resident:
-				continue
-			if neighbour.feet.distance_squared_to(goal) < 9.0 or (
-					neighbour.next < neighbour.path.size()
-					and routes.points[neighbour.path[-1]].distance_squared_to(goal) < 9.0):
-				busy = true
-				break
-		if not busy:
-			return node
-	return -1
+static func segment(a: int, b: int) -> Vector2i:
+	return Vector2i(mini(a, b), maxi(a, b))
 
 
-func advance(resident: Resident, target: Vector3, delta: float, space: PhysicsDirectSpaceState3D) -> bool:
+func advance(resident: Resident, target: Vector3, delta: float,
+		space: PhysicsDirectSpaceState3D, stopping: bool) -> bool:
 	var previous := resident.feet
-	if previous.distance_squared_to(target) < .00003:
-		resident.blocked_for = 0.0
+	var start := routes.points[resident.node]
+	var heading := (target - start).slide(Vector3.UP).normalized()
+	if resident.retreating:
+		heading = (target - previous).slide(Vector3.UP).normalized()
+	var center := Geometry3D.get_closest_point_to_segment(previous, start, target) \
+		if not resident.retreating else previous
+	var gap := center.distance_to(target)
+	if gap < .003 and previous.distance_squared_to(target) < .00003:
 		return true
-	var next := previous.move_toward(target, resident.pace * delta)
-	# Use authored sidewalk elevations, following terrain on private front approaches.
-	if resident.phase in [Phase.DEPARTING, Phase.ENTERING] and next != target:
-		next.y = maxf(next.y, float(ground.call(next.x, next.z)) + .04)
+
+	var pace := resident.pace
+	if stopping:
+		pace = minf(pace, maxf(.20, sqrt(6.0 * previous.distance_to(target))))
+	var right := heading.cross(Vector3.UP)
+	var pass_offset := Vector3.ZERO
+	for other in residents:
+		if other == resident or not other.feet.is_finite():
+			continue
+		var separation := other.feet - previous
+		if separation.length_squared() > 2.2 * 2.2 or separation.dot(heading) < -.18:
+			continue
+		pace = minf(pace, lerpf(.38, resident.pace, smoothstep(.62, 1.65, separation.length())))
+		if absf(separation.dot(right)) < .85:
+			pass_offset = right * .40
+	var offset := (previous - center).slide(Vector3.UP)
+	var lateral := offset.move_toward(pass_offset, delta * .85)
+	var speed := move_toward(resident.speed, pace, delta * 3.0)
+	if speed > .5 and gap > .22:
+		var lookahead := center.move_toward(target, minf(gap, .55)) + lateral
+		if not routes.clear(space, previous, lookahead):
+			speed = move_toward(resident.speed, .32, delta * 3.0)
+	var route_next := center.move_toward(target, speed * delta)
+	var next := route_next + lateral
+	if lateral.length_squared() > .0001:
+		var y := routes.surface_height(space, next)
+		if is_finite(y):
+			next.y = y
+		else:
+			next = previous.move_toward(route_next, speed * delta)
+	for other in residents:
+		if other != resident and next.distance_squared_to(other.feet) < .55 * .55 \
+				and next.distance_squared_to(other.feet) < previous.distance_squared_to(other.feet):
+			resident.yielding_for += delta
+			if resident.yielding_for > 3.0 and not resident.retreating and residents.find(resident) > residents.find(other):
+				begin_recovery(resident)
+			resident.speed = 0.0
+			return false
+	resident.yielding_for = 0.0
 	if not routes.clear(space, previous, next):
-		resident.blocked_for += delta
+		var static_blocked := true
+		if not moving_bodies.is_empty():
+			routes.query.exclude = moving_bodies
+			static_blocked = not routes.clear(space, previous, next)
+			routes.query.exclude = []
+		resident.blocked_for = resident.blocked_for + delta if static_blocked else 0.0
+		resident.speed = 0.0
 		return false
 	resident.feet = next
+	resident.speed = speed
 	resident.blocked_for = 0.0
-	resident.movement = (next - previous) / delta
-	var planar := Vector2(resident.movement.x, resident.movement.z)
-	if planar.length_squared() > .001:
-		resident.yaw = atan2(-planar.x, -planar.y)
-	return next == target
+	return route_next == target and (not stopping or next.distance_squared_to(target) < .00003)
 
 
-func display(index: int, feet: Vector3, movement: Vector3, yaw: float,
-		eye: Vector3, delta: float, clock: float) -> void:
+func display(index: int, feet: Vector3, movement: Vector3, yaw: float, eye: Vector3, delta: float) -> void:
 	var resident := residents[index]
 	var radius := ACTIVE_RADIUS + 12.0 if resident.avatar != null and resident.avatar.visible else ACTIVE_RADIUS
 	var available := feet.is_finite() and eye.distance_squared_to(feet) <= radius * radius
@@ -345,19 +443,11 @@ func display(index: int, feet: Vector3, movement: Vector3, yaw: float,
 		if resident.avatar != null and resident.avatar.visible:
 			resident.avatar.hide()
 			resident.avatar.established = false
-			resident.was_walking = false
 		return
 	if resident.avatar == null:
 		resident.avatar = Avatar.new()
-		resident.avatar.name = "Resident%d" % index
+		resident.avatar.name = NAMES[index]
 		add_child(resident.avatar)
-		resident.avatar.setup(NAMES[index], index, Color(OUTFITS[index % OUTFITS.size()]), true)
+		resident.avatar.setup(index)
 	resident.avatar.show()
-	var moving := movement.length_squared() > .015
-	if resident.was_walking and not moving:
-		resident.idle.start(Idle.LOOK)
-	resident.was_walking = moving
-	resident.idle.tick(delta, not moving, false)
-	resident.avatar.apply_sample({"at": feet, "yaw": yaw, "onboard": false,
-		"animation": {"move": movement, "idle": resident.idle.packet()}}, null, delta, clock, eye)
-	resident.avatar.label.visible = eye.distance_squared_to(feet) < 25.0
+	resident.avatar.present(feet, movement, yaw, delta)

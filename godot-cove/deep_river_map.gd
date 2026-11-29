@@ -22,6 +22,8 @@ const PontoonWorkshop = preload("res://pontoon_workshop.gd")
 const PublicWorks = preload("res://public_works.gd")
 const Waves = preload("res://swell.gd")
 const Wakes = preload("res://river_wakes.gd")
+const WorldRegion = preload("res://world_region.gd")
+const RegionalTravel = preload("res://regional_travel_state.gd")
 # Centre and radii of the sheltered water inside the surveyed marina breakwall.
 const MARINA_SHELTER := Vector4(18053.0, 12729.0, 41.0, 82.0)
 const WATER_TILE_SIZE := 230.0
@@ -127,9 +129,11 @@ var riverside_near := false
 var riverside_minutes := 660.0
 var riverside_cloud_step := -1
 var lamure := LamureBeach.new()
+var region: WorldRegion
 
 
 func build(checkpoint := Callable()) -> void:
+	region = WorldRegion.load_manifest(RegionalTravel.manifest_path())
 	meta = JSON.parse_string(FileAccess.get_file_as_string(BASE + "river.json"))
 	if riverside_enabled and not OS.get_cmdline_user_args().has("--riverside-grass-prototype"):
 		world_grass_surface = RiversideGrassSurface.new()
@@ -157,7 +161,9 @@ func build(checkpoint := Callable()) -> void:
 		waterfront.wharf.launch.prepare(meta.marina.wharf.launch_ramp)
 		cut_launch_channel()
 	swisha_patch = TerrainPatch.new(meta.swisha, BASE + "swisha")
-	detail_patches = [marina_patch, swisha_patch]
+	detail_patches = [marina_patch]
+	if region.owns_detail(swisha_patch.area):
+		detail_patches.append(swisha_patch)
 	var park := RiverbankPark.new()
 	if meta.has("lamure"):
 		lamure_patch = TerrainPatch.new(meta.lamure, BASE + "lamure")
@@ -268,11 +274,17 @@ func build(checkpoint := Callable()) -> void:
 	var bark := Kit.paint(Color("#674d3a"))
 	for row in range(0, rows - 1, TILE):
 		for col in range(0, columns - 1, TILE):
+			var tile_bounds := coarse_tile_bounds(col, row)
+			if not region.owns_construction(tile_bounds):
+				continue
 			if checkpoint.is_valid():
 				await checkpoint.call("Building terrain and collisions")
 			tile(col, row, ground)
-			trees_for_tile(col, row, rng, tree, trunk, needles, bark)
+			if region.owns_playable(tile_bounds):
+				trees_for_tile(col, row, rng, tree, trunk, needles, bark)
 	for detail in detail_patches:
+		if not region.owns_detail(detail.area):
+			continue
 		for row in range(0, detail.grid.y - 1, TILE):
 			for col in range(0, detail.grid.x - 1, TILE):
 				if checkpoint.is_valid():
@@ -433,8 +445,13 @@ func boat_flow(point: Vector3, time: float) -> Vector3:
 
 
 func can_sail(world: Vector3, minimum_depth := .88) -> bool:
-	return world.distance_squared_to(dam_center) >= dam_clearance_squared and depth_at(world) >= minimum_depth \
+	return region.contains_playable_point(Vector2(world.x, world.z)) \
+		and world.distance_squared_to(dam_center) >= dam_clearance_squared and depth_at(world) >= minimum_depth \
 		and not waterfront.docks.blocks(world) and not lamure.blocks_swim_area(world)
+
+
+func permits_regional_motion(from: Vector3, to: Vector3) -> bool:
+	return region.permits_motion(Vector2(from.x, from.z), Vector2(to.x, to.z))
 
 
 func can_fish(point: Vector3) -> bool:
@@ -519,6 +536,12 @@ func sample_grid(col: int, row: int, detail: TerrainPatch) -> float:
 	return detail.height_at(col, row) if detail != null else sample(col, row)
 
 
+func coarse_tile_bounds(col: int, row: int) -> Rect2:
+	var width := mini(TILE, columns - 1 - col)
+	var depth := mini(TILE, rows - 1 - row)
+	return Rect2(Vector2(col, row) * step, Vector2(width, depth) * step)
+
+
 func tile(col_start: int, row_start: int, material: Material, detail: TerrainPatch = null) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -576,6 +599,8 @@ func trees_for_tile(col: int, row: int, rng: RandomNumberGenerator, tree: Mesh, 
 	for _i in count:
 		var x := rng.randf_range(col, mini(col + TILE, columns - 1)) * step
 		var z := rng.randf_range(row, mini(row + TILE, rows - 1)) * step
+		if not region.full_world and not region.playable_bounds.has_point(Vector2(x, z)):
+			continue
 		if Vector2(x, z).distance_squared_to(Landings.SITES[1].plot) < 96.0 * 96.0:
 			continue
 		var location := Vector2(x, z)
@@ -976,9 +1001,12 @@ func road_at_sign(point: Vector2, half_span: float) -> Dictionary:
 
 
 func build_landmarks() -> void:
-	Swisha.new().build(self, meta.swisha, ground_height, BASE)
+	if region.full_world or region.id == "swisha":
+		Swisha.new().build(self, meta.swisha, ground_height, BASE)
 	var cement := Kit.paint(Color("#8d8b80"))
 	var lab := measured("cnl")
+	if not region.full_world and region.id != "chalk_river_labs":
+		return
 	for slot: Vector3 in [Vector3(-7, 0, 1), Vector3(0, 0, -6), Vector3(9, 0, 4)]:
 		var building := lab + slot
 		building.y = maxf(0.25, ground_height(building.x, building.z)) + 1.1
