@@ -60,6 +60,8 @@ class Resident:
 	var pace := 1.15
 	var speed := 0.0
 	var wait := 0.0
+	var conversation_peer := 0
+	var conversation_until := 0
 	var blocked_for := 0.0
 	var yielding_for := 0.0
 	var distance_walked := 0.0
@@ -211,6 +213,10 @@ func is_near_player(at: Vector3, eye: Vector3, peers: Array[Dictionary]) -> bool
 
 
 func simulate(resident: Resident, delta: float, space: PhysicsDirectSpaceState3D, can_plan := true) -> void:
+	if resident.conversation_until > Time.get_ticks_msec():
+		resident.movement = Vector3.ZERO
+		return
+	resident.conversation_peer = 0
 	var before := resident.feet
 	resident.movement = Vector3.ZERO
 	if resident.node < 0:

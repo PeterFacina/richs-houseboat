@@ -384,7 +384,7 @@ func local_interact() -> bool:
 		if not board_target.is_empty():
 			open_board(board_target)
 			return true
-		return false
+		return game.warehouse_market.interact()
 	if not game.driving:
 		var engine_at := deck.pump.to_global(Vector3(.13, .23, 0))
 		if aiming(engine_at, 1.45, .92) and deck.pump.visible:
@@ -1029,6 +1029,9 @@ func tell(peer: int, text: String, at_site := -2, to_boat := false) -> void:
 
 
 func receive_result(text: String, at_site: int, to_boat: bool) -> void:
+	if at_site == game.warehouse_market.RESULT:
+		game.warehouse_market.report(text)
+		return
 	if at_site == game.properties.RESULT:
 		game.properties.report(text)
 		return
@@ -1167,6 +1170,9 @@ func add_test_cash() -> void:
 
 
 func perform(peer: int, action: String, value: Variant) -> void:
+	if action == game.warehouse_market.ACTION:
+		game.warehouse_market.perform(peer, value)
+		return
 	if action == game.properties.ACTION:
 		game.properties.perform(peer, value)
 		return
@@ -2006,9 +2012,14 @@ func sync_guest(data: Dictionary, new_dock: int, new_captain: int, change: int) 
 		data.work_minutes = maxf(float(data.work_minutes), float(ledger.state.work_minutes))
 	if not data.has("weather"):
 		data.weather = {}
+	if not data.has("warehouse_trade"):
+		data.warehouse_trade = {"inventory": {}, "customers": {}, "serial": 0}
 	if not data.has("dab_pen"):
 		data.dab_pen = {}
+	var previous_trade: Dictionary = ledger.state.get("warehouse_trade", {})
 	ledger.state = data
+	if previous_trade != data.warehouse_trade:
+		game.phone.refresh_customer_orders()
 	story.normalize()
 	select_craft(data.craft, maxi(new_dock, 0))
 	var switching: bool = previous != game.vessel

@@ -1,5 +1,7 @@
 # Issue #190 warehouse production investigation
 
+Historical baseline from before this feature branch. See [Progression and economy](PROGRESSION-ECONOMY.md#warehouse-production-and-sales) for the implementation and controls.
+
 ## Verified baseline
 
 Current GitHub main was `2801a2cc9e0bca306b400d786dfcea76702f2682` at task startup. The warehouse loop shipped in [PR #24](https://github.com/PeterFacina/richs-houseboat/pull/24).

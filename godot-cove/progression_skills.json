@@ -1,4 +1,28 @@
 {
+  "plant_care": {
+    "name": "Plant Care",
+    "requires": {},
+    "cap": 3,
+    "effect": "Harvest quality uses +4 plant health per rank",
+    "category": "Warehouse",
+    "enabled": true,
+    "level": 2,
+    "column": 0,
+    "row": 0,
+    "per_rank": 4
+  },
+  "local_trader": {
+    "name": "Local Trader",
+    "requires": {"plant_care": 1},
+    "cap": 3,
+    "effect": "Customers offer up to $1 more per rank",
+    "category": "Warehouse",
+    "enabled": true,
+    "level": 3,
+    "column": 1,
+    "row": 0,
+    "per_rank": 1
+  },
   "steady_hands": {
     "name": "Steady Hands",
     "requires": {},

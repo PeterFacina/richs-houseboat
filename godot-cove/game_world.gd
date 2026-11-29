@@ -96,6 +96,7 @@ var fish_guide: Guide
 var cabin: Cabin
 var trophy: Trophy
 var properties := preload("res://property_management.gd").new()
+var warehouse_market := preload("res://warehouse_market.tscn").instantiate()
 var skill_screen := preload("res://progression_screen.tscn").instantiate()
 var campaign: Campaign
 var quest_debugger
@@ -358,6 +359,8 @@ func _ready() -> void:
 		quest_debugger.setup(self, campaign)
 	add_child(properties)
 	properties.setup(self)
+	add_child(warehouse_market)
+	warehouse_market.setup(self)
 	for site: Node3D in river.property_sites:
 		properties.register_site(site)
 	if not multiplayer_trip:
@@ -573,6 +576,8 @@ func _input(event: InputEvent) -> void:
 	if properties.panel.visible:
 		properties.build_input(event)
 		return
+	if is_instance_valid(warehouse_market.panel) and warehouse_market.panel.visible:
+		return
 	if is_instance_valid(campaign) and campaign.boats_menu.visible:
 		if event.is_action_pressed(&"ui_cancel"):
 			campaign.boats_menu.close()
@@ -683,7 +688,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif event.physical_keycode == KEY_F4:
 				change_draw_distance()
 		return
-	if properties.panel.visible or notebook.visible or story_offer.visible:
+	if properties.panel.visible or warehouse_market.panel.visible or notebook.visible or story_offer.visible:
 		return
 	if skill_screen.panel.visible or campaign.boats_menu.visible or pause_menu.visible or fish_guide.visible \
 			or teleport_dialog.visible or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
@@ -1111,7 +1116,7 @@ func _process(delta: float) -> void:
 
 
 func menu_blocks_play() -> bool:
-	return phone.opened or chart.visible or fish_guide.visible or notebook.visible or story_offer.visible or properties.panel.visible or skill_screen.panel.visible \
+	return phone.opened or chart.visible or fish_guide.visible or notebook.visible or story_offer.visible or properties.panel.visible or (is_instance_valid(warehouse_market.panel) and warehouse_market.panel.visible) or skill_screen.panel.visible \
 		or pause_menu.visible or backpack.inventory.visible or cheats.visible or campaign.controls_blocked() \
 		or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 		or (is_instance_valid(quest_debugger) and quest_debugger.panel.visible)
@@ -1137,6 +1142,7 @@ func open_backpack() -> void:
 	if backpack.equipped != Backpack.NONE:
 		backpack.select_gear(backpack.equipped)
 	sonar_overlay.hide()
+	backpack.set_warehouse_stock(warehouse_market.market().inventory)
 	backpack.inventory.show()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -2891,6 +2897,10 @@ func update_hud() -> void:
 		var property_hint: String = properties.hint()
 		if not property_hint.is_empty():
 			instruction.text = property_hint
+		else:
+			var resident_hint: String = warehouse_market.hint()
+			if not resident_hint.is_empty():
+				instruction.text = resident_hint
 	if play_input() and can_use_fuel() and clock >= note_until:
 		var fuel_hint: String = campaign.marina_fuel.hint()
 		if not fuel_hint.is_empty():

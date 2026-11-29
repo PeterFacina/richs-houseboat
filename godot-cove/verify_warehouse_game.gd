@@ -76,7 +76,9 @@ func exercise() -> void:
 	check(build.items().size() == 1, "Overlap permitted")
 	build.request("place", ["pot", 5, 2, false])
 	build.select_tile(Vector2i(5, 2))
-	build.batch.pressed.emit()
+	# A saved pre-upgrade batch must still use the legacy stock path.
+	build.items()["5,2"].ready_at = ledger.state.work_minutes + Warehouse.BATCH_MINUTES
+	ledger.set_wallet_cents(ledger.wallet_cents() - Warehouse.BATCH_COST * 100)
 	build.request("harvest", "5,2")
 	check(int(build.state().stock) == 0, "Early harvest permitted")
 	ledger.state.work_minutes += Warehouse.BATCH_MINUTES + 1
@@ -84,8 +86,9 @@ func exercise() -> void:
 	check(int(build.state().stock) == 3, "Harvest failed")
 	build.sell.pressed.emit()
 	check(int(build.state().stock) == 0 and ledger.wallet_cents() == 62125, "Sale or wallet failed")
-	build.request("start", "5,2")
-	var deadline: float = build.items()["5,2"].ready_at
+	var deadline: float = ledger.state.work_minutes + Warehouse.BATCH_MINUTES
+	build.items()["5,2"].ready_at = deadline
+	ledger.set_wallet_cents(ledger.wallet_cents() - Warehouse.BATCH_COST * 100)
 	build.request("move", ["5,2", 6, 2, false])
 	check(not build.items().has("5,2") and float(build.items()["6,2"].ready_at) == deadline
 		and ledger.wallet_cents() == 61325, "Moving an active planter changed its batch or wallet")
