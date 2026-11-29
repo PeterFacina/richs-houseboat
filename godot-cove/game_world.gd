@@ -624,6 +624,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if teleport_dialog.visible:
 		return
+	if event.is_action_pressed(&"build_mode", false, true) and play_input() and properties.toggle_build():
+		get_viewport().set_input_as_handled()
+		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var key: Key = event.physical_keycode if event.physical_keycode != 0 else event.keycode
@@ -881,7 +884,7 @@ func _physics_process(delta: float) -> void:
 	var idle_interrupted := interact_pressed or rod_pressed or pen_use_pressed or pen_drop_pressed
 	campaign.run_shortcuts(has_input and not flying and mower.rider == null and marina_cars.active < 0)
 	has_input = play_input()
-	if has_input and not Input.get_connected_joypads().is_empty() and control_context() in [Backpack.ControlContext.FOOT, Backpack.ControlContext.FISHING] and not aboard():
+	if (has_input or properties.aiming) and not Input.get_connected_joypads().is_empty() and control_context() in [Backpack.ControlContext.FOOT, Backpack.ControlContext.FISHING] and not aboard():
 		var pad := Input.get_connected_joypads()[0]
 		var look := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
 		if look.length() > .18:
@@ -1054,7 +1057,7 @@ func _physics_process(delta: float) -> void:
 	update_tennis(delta, has_input and get_window().has_focus())
 	camera_motion.update(eye, player, delta, camera_mode(),
 		ground_motion.length() if grounded_motion else 0.0, sprint_blend, crouch_camera_blend)
-	river.hardware.advance(delta, player.global_position, hardware_shop.open_now())
+	river.hardware.advance(delta, player.global_position, hardware_shop.open_now(), campaign.ledger.state.work_minutes)
 	hardware_shop.advance()
 	update_hud()
 	if not tennis.active:

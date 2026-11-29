@@ -68,7 +68,34 @@ func exercise() -> void:
 	build.purchase.pressed.emit()
 	build.close()
 	game.player.global_position = site.to_global(Vector3(14.8, .15, 8.3))
-	check(game.campaign.local_interact(), "Owned Build Mode opens")
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	await process_frame
+	await process_frame
+	check(build.build_prompt.visible and build.build_prompt.text.begins_with("[Z"), "Build prompt appears indoors")
+	check(not game.campaign.local_interact() and not build.panel.visible, "E does not open Build Mode")
+	await capture("warehouse-build-prompt")
+	var build_key := InputEventKey.new()
+	build_key.physical_keycode = KEY_Z
+	build_key.pressed = true
+	game._input(build_key)
+	check(build.aiming and site.overlay.visible, "Z opens Build Mode")
+	await capture("warehouse-build-mode")
+	game._input(build_key)
+	check(not build.panel.visible and game.play_input() and game.eye.current, "Z restores first-person gameplay")
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_DPAD_UP
+	pad.pressed = true
+	game._input(pad)
+	check(build.aiming, "Controller opens Build Mode")
+	game._input(pad)
+	check(not build.panel.visible and game.play_input(), "Controller exits Build Mode")
+	game.pause_menu.preferences.build_keyboard = KEY_BACKSLASH
+	game.pause_menu.apply_build_bindings()
+	game._input(build_key)
+	check(not build.panel.visible, "Previous binding no longer opens Build Mode")
+	build_key.physical_keycode = KEY_BACKSLASH
+	game._input(build_key)
+	check(build.aiming, "Custom binding opens Build Mode")
 	build.set_aiming(false)
 	for supply in ["seed", "soil", "can", "feed", "feed", "feed", "feed"]:
 		buy(build, supply)

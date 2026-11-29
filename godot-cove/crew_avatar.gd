@@ -64,13 +64,15 @@ const WarehouseTools = preload("res://warehouse_hand_tools.gd")
 var warehouse_models := {}
 
 
-func setup(display_name: String, color_index: int, outfit := Color.TRANSPARENT, pedestrian := false) -> void:
+func setup(display_name: String, color_index: int, outfit := Color.TRANSPARENT, pedestrian := false, employee := false) -> void:
 	ambient = pedestrian
 	if ambient:
 		appearance_scale = [.92, 1.01, .96, 1.07, 1.0, 1.04, .94][color_index % 7]
 	var canvas := Kit.paint(outfit if outfit.a > 0.0 else Color("#425250"), .94)
 	var seam := Kit.paint(Color("#303c3a"), .86)
 	var jacket := Kit.paint([Color("#b3683e"), Color("#91834d"), Color("#517f83"), Color("#a0564f")][color_index % 4], .83)
+	if employee:
+		jacket = canvas
 	var edge := Kit.paint(Color("#d1c19a"), .71)
 	var brass := Kit.paint(Color("#a98b52"), .41, .35)
 	var denim := Kit.paint(Color("#394346"), .92)
@@ -123,7 +125,18 @@ func setup(display_name: String, color_index: int, outfit := Color.TRANSPARENT, 
 		legs.append(limb(.085, .061, denim))
 		boots.append(Tools.shell(self, Vector3.ZERO, Vector3(.136, .131, .236), boot_paint))
 	palms = free_palms
-	build_label(display_name)
+	if employee:
+		var badge := Label3D.new()
+		badge.text = display_name.to_upper()
+		badge.font_size = 28
+		badge.pixel_size = .0007
+		badge.outline_size = 0
+		badge.modulate = Color("#312021")
+		badge.position = Vector3(-.107, .39, -.162)
+		badge.rotation.y = PI
+		body.add_child(badge)
+	else:
+		build_label(display_name)
 	if ambient:
 		return
 	for kind in Props.NAMES.size():
@@ -326,6 +339,9 @@ func update_limbs(animation: Dictionary, vessel: Node3D, stage: int, clock: floa
 			hand = Vector3(side * .328, .962, -.402)
 		elif action == "fish":
 			hand = Vector3(side * .17, 1.02, -.42)
+		elif action == "checkout":
+			hand = hand.lerp(Vector3(side * .23, 1.18 + sin(clock * 16.0) * .035, -.49), grab * (1.0 if side > 0.0 else .55))
+			grab = 0.0 if side > 0.0 else grab
 		elif action == "lamp":
 			hand = Vector3(side * .14, 1.14, -.40)
 		hand += Vector3(.04 * side, .065, -.13) * grab

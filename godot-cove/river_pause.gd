@@ -3,6 +3,12 @@ extends Control
 const SAVE := "user://river_preferences.cfg"
 const MenuTheme = preload("res://game_menu_theme.gd")
 const GameRelease = preload("res://game_release.gd")
+const BUILD_KEYS := [KEY_Z, KEY_BACKSLASH, KEY_BRACKETLEFT, KEY_BRACKETRIGHT]
+const BUILD_BUTTONS := {
+	JOY_BUTTON_DPAD_UP: "D-pad Up",
+	JOY_BUTTON_LEFT_STICK: "Left Stick Click",
+	JOY_BUTTON_RIGHT_STICK: "Right Stick Click",
+}
 const MIST := MenuTheme.MUTED
 const TEAL := MenuTheme.BLUE
 const Graphics = preload("res://river_graphics.gd")
@@ -26,7 +32,8 @@ var preferences := {"volume": .8, "sensitivity": 1.0, "fov": 78.0,
 	"disable_weather_effects": false,
 	"high_visual_intensity": 1.0, "disable_high_distortion": false,
 	"disable_high_camera": false, "disable_high_fringe": false, "disable_high_audio": false,
-	"reflection_quality": .75, "fog_quality": 1.0, "water_detail": .5, "toggle_crouch": false, "aircraft_invert_pitch": false}
+	"reflection_quality": .75, "fog_quality": 1.0, "water_detail": .5, "toggle_crouch": false, "aircraft_invert_pitch": false,
+	"build_keyboard": KEY_Z, "build_controller": JOY_BUTTON_DPAD_UP}
 var name_field: LineEdit
 var disable_weather_effects: CheckButton
 var status: Label
@@ -69,6 +76,7 @@ func setup(scene: Node3D = null) -> void:
 			var value: Variant = config.get_value("settings", key, preferences[key])
 			if typeof(value) == typeof(preferences[key]):
 				preferences[key] = value
+	apply_build_bindings()
 	apply_settings()
 	if DisplayServer.get_name() != "headless":
 		var window := get_window()
@@ -141,7 +149,7 @@ func build_pause_pages(column: VBoxContainer) -> void:
 	grid.add_theme_constant_override("v_separation", MenuTheme.GAP)
 	main_page.add_child(grid)
 	settings_button = button(grid, "Settings", func(): show_page(settings_page, "Settings", sliders["volume"]), &"Button", "settings")
-	vehicle_button = button(grid, "Vehicle Controls", func(): show_page(vehicle_page, "Vehicle Controls", vehicle_controls_scroll), &"Button", "tools")
+	vehicle_button = button(grid, "Controls", func(): show_page(vehicle_page, "Controls", vehicle_controls_scroll), &"Button", "tools")
 	button(grid, "Save", save_world, &"Button", "save")
 	button(grid, "Backpack", func(): navigate("pack"), &"Button", "pack").tooltip_text = "Backpack · I"
 	button(grid, "River Chart", func(): navigate("chart"), &"Button", "chart").tooltip_text = "River Chart · Tab / M"
@@ -227,6 +235,10 @@ func build_vehicle_controls(column: VBoxContainer) -> void:
 	controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls.add_theme_constant_override("separation", 10)
 	vehicle_controls_scroll.add_child(controls)
+	text(controls, "Warehouse", 22, MenuTheme.NAVY)
+	build_binding_option(controls, "Build Mode key", "build_keyboard", BUILD_KEYS)
+	build_binding_option(controls, "Build Mode controller button", "build_controller", BUILD_BUTTONS.keys())
+	text(controls, "E / X interacts with plants and equipment. In Build Mode, use X to place, RB to rotate and Y for the catalog.", 16, MIST)
 	text(controls, "Cars and trucks", 22, MenuTheme.NAVY)
 	text(controls, "W accelerate, S brake or reverse, A / D steer, Space handbrake. C switches camera, H switches headlights, E exits when stopped.", 16, MIST)
 	text(controls, "Boat helm", 22, MenuTheme.NAVY)
@@ -353,6 +365,42 @@ func build_settings(settings: VBoxContainer) -> void:
 	button(settings, "Maximize window", maximize_window)
 	var cursor_tip := "   ·   F10: release mouse" if game != null else ""
 	text(settings, "Alt+Enter / F11: fullscreen" + cursor_tip + "\nSettings are saved on this PC. Set Hand motion to 0 for steadier hands.", 14, MIST)
+
+
+func build_binding_option(parent: VBoxContainer, caption: String, preference: String, choices: Array) -> void:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	text(row, caption, 16, MIST).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var option := OptionButton.new()
+	row.add_child(option)
+	for code: int in choices:
+		option.add_item(OS.get_keycode_string(code) if preference == "build_keyboard" else BUILD_BUTTONS[code], code)
+	option.select(choices.find(preferences[preference]))
+	option.item_selected.connect(func(index: int):
+		preferences[preference] = option.get_item_id(index)
+		apply_build_bindings()
+		persist())
+
+
+func apply_build_bindings() -> void:
+	if preferences.build_keyboard not in BUILD_KEYS:
+		preferences.build_keyboard = KEY_Z
+	if preferences.build_controller not in BUILD_BUTTONS:
+		preferences.build_controller = JOY_BUTTON_DPAD_UP
+	var key := InputEventKey.new()
+	key.physical_keycode = preferences.build_keyboard
+	var button_event := InputEventJoypadButton.new()
+	button_event.button_index = preferences.build_controller
+	InputMap.action_erase_events(&"build_mode")
+	InputMap.action_add_event(&"build_mode", key)
+	InputMap.action_add_event(&"build_mode", button_event)
+
+
+func build_binding_label() -> String:
+	var key := OS.get_keycode_string(preferences.build_keyboard)
+	if not Input.get_connected_joypads().is_empty():
+		key += " / " + str(BUILD_BUTTONS[preferences.build_controller])
+	return key
 
 
 func text(parent: Node, words: String, size: int, color: Color) -> Label:

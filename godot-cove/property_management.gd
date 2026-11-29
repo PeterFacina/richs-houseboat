@@ -70,6 +70,7 @@ var turned := false
 var previous_mouse := Input.MOUSE_MODE_CAPTURED
 var known_state: Dictionary
 var last_minute := -1
+var build_prompt: Label
 
 
 func setup(game_world: Node) -> void:
@@ -102,6 +103,16 @@ func setup(game_world: Node) -> void:
 	add_child(panel)
 	panel.hide()
 	build_panel()
+	build_prompt = ThemeKit.text("", 16, ThemeKit.PAPER, true)
+	add_child(build_prompt)
+	build_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	build_prompt.add_theme_color_override("font_shadow_color", Color.BLACK)
+	build_prompt.add_theme_constant_override("shadow_offset_y", 2)
+	build_prompt.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	build_prompt.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	build_prompt.offset_right = -24
+	build_prompt.offset_top = -48
+	build_prompt.hide()
 	aim_help = ThemeKit.text("", 17, ThemeKit.PAPER, true)
 	add_child(aim_help)
 	aim_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -309,7 +320,7 @@ func hint() -> String:
 	var target := focused_plant(site)
 	if not target.is_empty():
 		return target.prompt
-	return ("%s  Build Mode   ·   " if state_for(site).get("owned", false) else "%s  View listing   ·   ") % interact_key() + site.property_name
+	return "" if state_for(site).get("owned", false) else "%s  View listing   ·   %s" % [interact_key(), site.property_name]
 
 
 func interact() -> bool:
@@ -325,6 +336,36 @@ func interact() -> bool:
 		elif target.action.is_empty() and not target.reason.is_empty():
 			game.notify_angling(target.reason, 2.1)
 		return true
+	if state_for(site).get("owned", false):
+		return false
+	open_property(site, false)
+	return true
+
+
+func owned_indoor_site() -> Node3D:
+	var site := nearby_site()
+	if site != null and state_for(site).get("owned", false) and site.inside(game.player.global_position):
+		return site
+	return null
+
+
+func toggle_build() -> bool:
+	if panel.visible:
+		if property.overlay.visible:
+			close()
+			return true
+		return false
+	if game.menu_blocks_play():
+		return false
+	var site := owned_indoor_site()
+	if site == null:
+		return false
+	open_property(site, true)
+	return true
+
+
+func open_property(site: Node3D, building: bool) -> void:
+	build_prompt.hide()
 	property = site
 	title.text = property.property_name
 	build_grid(property.grid_size)
@@ -337,13 +378,12 @@ func interact() -> bool:
 	turned = false
 	status.text = ""
 	panel.show()
-	if state().get("owned", false):
+	if building:
 		hud_before_build = game.hud.visible
 		game.hud.hide()
 		property.overlay.enter()
 		set_aiming(true)
 	refresh()
-	return true
 
 
 func close() -> void:
@@ -380,8 +420,23 @@ func set_aiming(enabled: bool) -> void:
 
 
 func build_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"build_mode", false, true) and toggle_build():
+		get_viewport().set_input_as_handled()
+		return
 	if removal_dialog.visible:
 		return
+	if aiming and event is InputEventJoypadButton and event.pressed:
+		if event.button_index == JOY_BUTTON_X:
+			update_aim()
+			if not place.disabled:
+				place_selected()
+			get_viewport().set_input_as_handled()
+			return
+		if event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+			turned = not turned
+			refresh()
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y and property.overlay.visible:
 		set_aiming(not aiming)
 		refresh()
@@ -479,6 +534,10 @@ func report(message: String) -> void:
 
 
 func _process(delta: float) -> void:
+	build_prompt.visible = game.play_input() and owned_indoor_site() != null
+	if build_prompt.visible:
+		var key: String = game.pause_menu.build_binding_label()
+		build_prompt.text = "[%s] Build Mode" % key
 	update_tool_view(delta)
 	update_focus_marker()
 	var current: Dictionary = game.campaign.ledger.state.get("properties", {})
@@ -518,7 +577,7 @@ func refresh() -> void:
 		description.text = "%d × %d build tiles for furniture, storage and production." % [grid.columns, property.grid_size.y]
 		return
 	if not inside:
-		description.text = "Purchase complete. Press E inside to manage the property."
+		description.text = "Purchase complete. Press %s inside to enter Build Mode." % game.pause_menu.build_binding_label()
 		return
 	var props := items()
 	if not props.has(moving):
@@ -545,9 +604,12 @@ func refresh() -> void:
 		var item_label: String = str(Warehouse.GOODS[type].name)
 		if moving.is_empty():
 			item_label += "  ·  In stock" if prepaid else "  $%d" % Warehouse.GOODS[type].cost
-		aim_help.text = item_label + "   |   Click Place   ·   R Rotate   ·   Scroll Select   ·   Tab Catalog   ·   Esc Exit"
+		var controller := not Input.get_connected_joypads().is_empty()
+		var tools := "X Place   ·   RB Rotate   ·   Y Catalog" if controller else "Click Place   ·   R Rotate   ·   Scroll Select   ·   Tab Catalog"
 		if not item.is_empty() and moving.is_empty():
-			aim_help.text = str(Warehouse.GOODS[item.type].name) + "   |   Right-click Manage   ·   Tab Catalog   ·   Esc Exit"
+			item_label = str(Warehouse.GOODS[item.type].name)
+			tools = "Y Manage" if controller else "Right-click Manage   ·   Tab Catalog"
+		aim_help.text = "%s   |   %s   ·   [%s] Exit" % [item_label, tools, game.pause_menu.build_binding_label()]
 	var stock := int(state().get("stock", 0))
 	var capacity := Warehouse.capacity(props)
 	var timer := float(item.get("ready_at", 0))

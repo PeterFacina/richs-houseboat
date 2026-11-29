@@ -34,13 +34,7 @@ var old_mouse := Input.MOUSE_MODE_CAPTURED
 
 
 static func is_open(minutes: float) -> bool:
-	var day := posmod(floori(minutes / 1440.0), 7)
-	var time := fposmod(minutes, 1440.0)
-	if day == 6:
-		return false
-	if day == 5:
-		return time >= 540.0 and time < 1020.0
-	return time >= 480.0 and time < 1050.0
+	return fposmod(minutes, 1440.0) >= 360.0
 
 
 static func product_name(id: String) -> String:
@@ -57,6 +51,7 @@ static func cost(id: String) -> int:
 
 func setup(world: Node) -> void:
 	game = world
+	game.campaign.crew.hardware_checked_out.connect(play_checkout)
 	layer = 10
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -83,7 +78,7 @@ func setup(world: Node) -> void:
 	var close_button := ThemeKit.button("Close", &"Button", "back")
 	close_button.pressed.connect(close)
 	bar.add_child(close_button)
-	stack.add_child(ThemeKit.text("Building Centre  ·  Morgan, checkout", 17, ThemeKit.NAVY, true))
+	stack.add_child(ThemeKit.text("Building Centre  ·  " + Site.HOURS, 17, ThemeKit.NAVY, true))
 	category = OptionButton.new()
 	for entry in ["All departments", "Lawn & garden", "Storage", "Workshop", "Building supplies"]:
 		category.add_item(entry)
@@ -217,26 +212,37 @@ func eligible(at: Vector3) -> bool:
 
 
 func focused() -> bool:
-	return game.hands_available() and eligible(game.player.global_position) and game.campaign.aiming(
-		game.river.hardware.to_global(Site.CHECKOUT + Vector3.UP * 1.57), 6.0, .52)
+	var at: Vector3 = game.player.global_position
+	var site: Node3D = game.river.hardware
+	var lane: int = site.cashier_lane(at)
+	return game.hands_available() and eligible(at) and game.campaign.aiming(
+		site.to_global(Site.CASHIER_POSITIONS[lane] + Vector3.UP * 1.57), 6.0, .64)
+
+
+func cashier_name(at: Vector3) -> String:
+	return Site.CASHIER_NAMES[game.river.hardware.cashier_lane(at)]
+
+
+func play_checkout(lane: int, minute: float) -> void:
+	game.river.hardware.play_checkout(lane, minute)
 
 
 func hint() -> String:
 	if not focused():
 		return ""
-	return "E  Shop with Morgan" if open_now() else "Home Hardware is closed"
+	return "%s  Shop with %s" % [game.properties.interact_key(), cashier_name(game.player.global_position)] if open_now() else "Home Hardware is closed"
 
 
 func interact() -> bool:
 	if not focused():
 		return false
 	if not open_now():
-		report("Closed. Monday–Friday 8:00–5:30, Saturday 9:00–5:00.")
+		report("Closed. " + Site.HOURS + ".")
 		return true
 	old_mouse = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	pending = false
-	status.text = ""
+	status.text = "%s: Hi there! What can I get for you?" % cashier_name(game.player.global_position)
 	panel.show()
 	rebuild_products()
 	refresh()
@@ -314,7 +320,13 @@ func perform(peer: int, request: Variant) -> void:
 			Production.adjust(stock, id, int(request[id]))
 	campaign.ledger.set_wallet_cents(available - cents)
 	campaign.changed()
-	campaign.tell(peer, "Purchased items for $%.2f." % (cents / 100.0), RESULT)
+	var lane: int = game.river.hardware.cashier_lane(person.at)
+	var minute: float = campaign.ledger.state.work_minutes
+	play_checkout(lane, minute)
+	if campaign.crew.mode == "host":
+		campaign.crew.hardware_checkout.rpc(lane, minute)
+	campaign.tell(peer, "Purchased items for $%.2f.\n%s: You’re all set. Thanks for stopping in!" %
+		[cents / 100.0, Site.CASHIER_NAMES[lane]], RESULT)
 
 
 class ProductIcon extends Control:

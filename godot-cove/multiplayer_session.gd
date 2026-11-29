@@ -11,6 +11,7 @@ signal weather_received(state: Dictionary, minute: float)
 signal result_received(message: String, board_at: int, use_boat: bool)
 signal rich_heard(line_id: String, toward: Vector3)
 signal member_left(peer: int)
+signal hardware_checked_out(lane: int, minute: float)
 signal warehouse_acted(peer: int, site: String, action: String, at: Vector3)
 signal region_received(bundle: Dictionary)
 
@@ -231,6 +232,11 @@ func order(action: String, argument: Variant) -> void:
 @rpc("authority", "call_remote", "reliable")
 func share_state(state: Dictionary, dock: int, captain: int, revision: int) -> void:
 	state_received.emit(state, dock, captain, revision)
+
+
+@rpc("authority", "call_remote", "reliable")
+func hardware_checkout(lane: int, minute: float) -> void:
+	hardware_checked_out.emit(lane, minute)
 
 
 @rpc("authority", "call_remote", "reliable")

@@ -64,7 +64,7 @@ func exercise() -> void:
 	build.close()
 	game.player.global_position = warehouse.to_global(Vector3(14.8, .15, 8.3))
 	game.player.reset_physics_interpolation()
-	check(game.campaign.local_interact() and build.layout_area.visible and warehouse.overlay.visible, "Build menu failed to open indoors")
+	check(build.toggle_build() and build.layout_area.visible and warehouse.overlay.visible, "Build menu failed to open indoors")
 	build.request("place", ["crate", -1, 0, false])
 	check(build.items().is_empty(), "Out-of-bounds placement permitted")
 	var rack := Vector2i(2, 1)
@@ -115,10 +115,10 @@ func exercise() -> void:
 		"Live $1200 listing was not independently purchased")
 	check(not build.layout_area.visible and not low.overlay.visible, "Purchase exposed Build Mode outdoors")
 	build.close()
-	check(build.hint().is_empty() and not build.interact(), "Owned property opened from the street")
+	check(build.hint().is_empty() and not build.interact() and not build.toggle_build(), "Owned property opened from the street")
 	game.player.global_position = low.to_global(Vector3(0, .1, 0))
 	game.player.reset_physics_interpolation()
-	check(game.campaign.local_interact() and low.overlay.visible and build.aiming and game.eye.current,
+	check(build.toggle_build() and low.overlay.visible and build.aiming and game.eye.current,
 		"Live property did not enter first-person Build Mode")
 	var world_tile: Vector3 = low.to_global(low.tile_center(Rect2i(0, 0, 1, 1)))
 	game.eye.look_at(world_tile)

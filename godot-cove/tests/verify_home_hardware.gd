@@ -35,10 +35,11 @@ func exercise() -> void:
 	var ledger: Ledger = game.campaign.ledger
 	await physics_frame
 	await physics_frame
-	for minutes: int in [480, 1049, 5 * 1440 + 540, 5 * 1440 + 1019]:
-		check(Shop.is_open(minutes), "Store should be open at minute %d" % minutes)
-	for minutes: int in [479, 1050, 5 * 1440 + 539, 5 * 1440 + 1020, 6 * 1440 + 600]:
-		check(not Shop.is_open(minutes), "Store should be closed at minute %d" % minutes)
+	for day in 7:
+		for minute in [360.0, 720.0, 1439.99]:
+			check(Shop.is_open(day * 1440 + minute), "Open on day %d at %s" % [day, minute])
+		for minute in [0.0, 359.99]:
+			check(not Shop.is_open(day * 1440 + minute), "Closed on day %d at %s" % [day, minute])
 	for lane: int in site.DRIVEWAYS:
 		for z: int in [-79, -75, -73, -69, -58, -46]:
 			var at: Vector3 = site.to_global(Vector3(lane, 0, z))
@@ -62,11 +63,11 @@ func exercise() -> void:
 	var vestibule: Vector3 = site.to_global(Vector3(0, .04, -28.9))
 	var outdoor: Vector3 = site.to_global(Vector3(0, .04, -31.3))
 	site.advance(1.0, outdoor, false)
-	check(site.door_open == 0.0, "Closed store blocks the exterior entrance")
+	check(site.door_open == 0.0 and not site.cashiers[0].visible and not site.cashiers[1].visible, "Closed store blocks entry and cashiers leave")
 	site.advance(1.0, vestibule, false)
 	check(site.door_open == 1.0, "Closed store opens the door for an exiting player")
 	site.advance(1.0, outdoor, true)
-	check(site.door_open == 1.0, "Open store admits an arriving player")
+	check(site.door_open == 1.0 and site.cashiers[0].visible and site.cashiers[1].visible, "Open store admits players and staffs both registers")
 	game.player.global_position = outdoor
 	game.player.reset_physics_interpolation()
 	for frame in 55:
@@ -76,10 +77,18 @@ func exercise() -> void:
 	check(site.to_local(game.player.global_position).z > -29.5, "Player collision crosses the open threshold")
 	var buyer: Vector3 = site.to_global(Vector3(5.65, .04, -27.05))
 	game.player.global_position = buyer
-	game.eye.look_at(site.to_global(Vector3(5.7, 1.57, -24.4)))
+	game.eye.look_at(site.to_global(site.CASHIER_POSITIONS[0] + Vector3.UP * 1.57))
 	ledger.set_wallet_cents(20000)
-	ledger.state.work_minutes = 480.0
-	check(game.campaign.local_interact() and shop.panel.visible, "Checkout opens the shop through normal interaction")
+	ledger.state.work_minutes = 6 * 1440 + 720.0
+	site.advance(.25, buyer, shop.open_now(), ledger.state.work_minutes)
+	await capture_frame("cashiers")
+	var interact := InputEventKey.new()
+	interact.physical_keycode = KEY_E
+	interact.pressed = true
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	game._unhandled_input(interact)
+	check(game.interact_pressed, "E queues normal interaction")
+	check(game.campaign.local_interact() and shop.panel.visible and shop.status.text.begins_with("Morgan:"), "Sunday checkout opens with a greeting")
 	var timber: int = ledger.state.wood
 	shop.cart = {"can": 1, "soil": 2, "crate": 1, "wood": 1}
 	shop.refresh()
@@ -89,10 +98,21 @@ func exercise() -> void:
 	shop.confirmation.get_ok_button().pressed.emit()
 	check(ledger.wallet_cents() == 15600 and int(shop.inventory().get("soil", 0)) == 2
 		and ledger.state.wood == timber + 10 and game.backpack.gear_available(game.Backpack.WATERING_CAN), "Cart charges once and updates existing inventory and hotbar")
+	check(shop.status.text.contains("Morgan:") and site.checkout_starts[0] == ledger.state.work_minutes, "Purchase confirms and starts checkout animation")
+	var resting_hand: Vector3 = site.cashiers[0].joint_positions[1]
 	shop.close()
+	site.advance(.25, buyer, true, ledger.state.work_minutes + .45)
+	check(site.cashiers[0].joint_positions[1].distance_to(resting_hand) > .25, "Cashier reaches for the terminal after purchase")
+	await capture_frame("checkout-animation")
+	var other_buyer: Vector3 = site.to_global(Vector3(4.18, .04, -27.05))
+	game.player.global_position = other_buyer
+	game.eye.look_at(site.to_global(site.CASHIER_POSITIONS[1] + Vector3.UP * 1.57))
+	check(game.campaign.local_interact() and shop.status.text.begins_with("Alex:"), "Second register opens with its own cashier")
+	shop.close()
+	game.player.global_position = buyer
 	game.campaign.request(shop.ACTION, {"can": 1, "soil": 3})
 	check(ledger.wallet_cents() == 15600 and int(shop.inventory().get("soil", 0)) == 2, "Invalid cart makes no partial changes")
-	ledger.state.work_minutes = 6.0 * 1440 + 700
+	ledger.state.work_minutes = 7.0 * 1440
 	game.campaign.request(shop.ACTION, {"soil": 1})
 	check(int(shop.inventory().get("soil", 0)) == 2, "Host rejects a purchase after closing")
 	ledger.state.work_minutes = 480.0
@@ -178,6 +198,8 @@ func verify_guest(game: Node3D, buyer: Vector3) -> void:
 	proxy.add_child(guest)
 	var snapshots: Array[Dictionary] = []
 	var responses: Array[String] = []
+	var checkout_lanes: Array[int] = []
+	guest.hardware_checked_out.connect(func(lane: int, _minute: float): checkout_lanes.append(lane))
 	guest.state_received.connect(func(data: Dictionary, _dock: int, _captain: int, _rev: int): snapshots.append(data))
 	guest.result_received.connect(func(message: String, code: int, _boat: bool):
 		if code == Shop.RESULT: responses.append(message))
@@ -201,7 +223,7 @@ func verify_guest(game: Node3D, buyer: Vector3) -> void:
 			await create_timer(.08).timeout
 		guest.order.rpc_id(1, Shop.ACTION, {"soil": 1})
 		check(await until(func() -> bool: return (int(snapshots.back().warehouse_trade.inventory.get("soil", 0)) == 3
-			and responses.size() == 2)), "A guest purchase updates host and replicated inventory")
+			and responses.size() == 2 and checkout_lanes == [0])), "A guest purchase updates inventory and broadcasts the matching register animation")
 	else:
 		check(false, "ENet guest connects")
 	guest.stop()

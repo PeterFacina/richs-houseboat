@@ -11,7 +11,11 @@ const ALONG := Vector2(.8195, .5731)
 const INWARD := Vector2(-.5731, .8195)
 const LOT := Rect2(-19, -74, 85, 30)
 const YARD := Rect2(15, -44, 53, 130)
-const CHECKOUT := Vector3(5.7, 0, -24.4)
+const CHECKOUT := Vector3(5.7, 0, -24.76)
+const CASHIER_NAMES := ["Morgan", "Alex"]
+const CASHIER_POSITIONS := [CHECKOUT, Vector3(4.18, 0, CHECKOUT.z)]
+const HOURS := "Daily 6:00 AM–12:00 AM"
+const Idle = preload("res://character_idle.gd")
 const DOOR_Z := -30.1
 const DRIVEWAYS := [-12, 26]
 
@@ -35,7 +39,8 @@ var asphalt: Material
 var concrete: Material
 var gravel: Material
 var gps: Vector3
-var clerk: Avatar
+var cashiers: Array[Avatar] = []
+var checkout_starts := PackedFloat64Array([-INF, -INF])
 var tin := CylinderMesh.new()
 
 
@@ -243,8 +248,18 @@ func build_interior() -> void:
 			shelf(x + lane * 1.40, z, section, accent)
 	box(Vector3(5.65, .48, -25.65), Vector3(4.0, .96, .91), red, true)
 	box(Vector3(5.65, 1.00, -25.65), Vector3(4.08, .10, .99), cream)
-	box(Vector3(6.15, 1.13, -25.6), Vector3(.47, .19, .42), steel)
-	box(Vector3(6.24, 1.43, -25.6), Vector3(.44, .30, .071), shade)
+	for lane in CASHIER_POSITIONS.size():
+		var register_x: float = CASHIER_POSITIONS[lane].x + .58
+		box(Vector3(register_x, 1.13, -25.51), Vector3(.46, .16, .40), steel)
+		box(Vector3(register_x, 1.39, -25.72), Vector3(.41, .26, .071), shade)
+		box(Vector3(register_x - .35, 1.08, -25.42), Vector3(.20, .06, .18), steel)
+		var cashier := Avatar.new()
+		add_child(cashier)
+		cashier.setup(CASHIER_NAMES[lane], lane, Color("#a42e38"), true, true)
+		cashier.apply_sample({"at": to_global(CASHIER_POSITIONS[lane]), "yaw": global_rotation.y,
+			"onboard": false}, self, 0.0, 0.0, global_position)
+		cashier.hide()
+		cashiers.append(cashier)
 	label_at("CHECKOUT", Vector3(5.7, 3.15, -25.63), 72, .006)
 	box(Vector3(-6.15, .51, -24.25), Vector3(4.25, 1.02, 1.15), timber, true)
 	box(Vector3(-6.15, 1.08, -24.25), Vector3(4.33, .12, 1.23), cream)
@@ -258,10 +273,6 @@ func build_interior() -> void:
 		box(Vector3(x, .31, -28), Vector3(.67, .055, .75), steel)
 	for i in 4:
 		box(Vector3(-2.0, .14 + i * .11, -27.95), Vector3(.56, .10, .39), red)
-	clerk = Avatar.new()
-	add_child(clerk)
-	clerk.setup("Morgan", 0, Color("#a33a39"))
-	clerk.apply_sample({"at": to_global(CHECKOUT), "yaw": 0.0, "onboard": false, "animation": {}}, self, .25, 0.0, to_global(CHECKOUT + Vector3.FORWARD * 5))
 
 
 func shelf(x: float, z: float, section: int, accent: Material) -> void:
@@ -372,7 +383,17 @@ func wood_bundle(at: Vector3, length: float, material: Material) -> void:
 		box(at + Vector3(strap * length, -.018, 0), Vector3(.15, .11, 1.28), timber)
 
 
-func advance(delta: float, player_at: Vector3, open: bool) -> void:
+func cashier_lane(at: Vector3) -> int:
+	var x := to_local(at).x
+	return 0 if absf(x - CHECKOUT.x) <= absf(x - CASHIER_POSITIONS[1].x) else 1
+
+
+func play_checkout(lane: int, minute: float) -> void:
+	if lane >= 0 and lane < checkout_starts.size():
+		checkout_starts[lane] = minute
+
+
+func advance(delta: float, player_at: Vector3, open: bool, minute := 0.0) -> void:
 	var local := to_local(player_at)
 	var approach := absf(local.x) < 4.2 and absf(local.z - DOOR_Z) < 3.5
 	var inside := local.z > DOOR_Z
@@ -384,4 +405,20 @@ func advance(delta: float, player_at: Vector3, open: bool) -> void:
 			doors[i].position.x = (float(i) * 2.0 - 1.0) * (1.0 + 2.05 * door_open)
 	if open != last_open or notice.text.is_empty():
 		last_open = open
-		notice.text = "OPEN" if open else "CLOSED\nMON–FRI 8–5:30\nSAT 9–5"
+		notice.text = ("OPEN\n" if open else "CLOSED\n") + HOURS.to_upper()
+	for lane in cashiers.size():
+		var cashier := cashiers[lane]
+		cashier.visible = open
+		if not open or player_at.distance_squared_to(global_position) > 85.0 * 85.0:
+			continue
+		# Drive idle and transaction poses from the shared game clock.
+		var cycle := minute + lane * 6.0
+		var gesture := Idle.SHIFT + posmod(floori(cycle / 9.0), 3)
+		var age := fposmod(cycle, 9.0)
+		var elapsed := minute - checkout_starts[lane]
+		var checkout := smoothstep(0.0, .28, elapsed) * (1.0 - smoothstep(.68, 1.2, elapsed))
+		var animation := {"idle": Vector3(gesture, age, 1 - lane * 2), "pitch": -.38 * checkout}
+		if checkout > 0.0:
+			animation.merge({"tool": "checkout", "reach": checkout, "idle": Vector3.ZERO}, true)
+		cashier.apply_sample({"at": to_global(CASHIER_POSITIONS[lane]), "yaw": global_rotation.y,
+			"onboard": false, "animation": animation}, self, delta, minute, player_at)
