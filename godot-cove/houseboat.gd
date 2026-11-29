@@ -273,7 +273,7 @@ func sail(delta: float, clock: float, driving: bool, rudder: float) -> void:
 	if river_engine:
 		update_motor(delta)
 		sail_river(delta, clock)
-		helm_console.update_instruments(speed, throttle)
+		helm_console.update_instruments(speed, throttle, motor.rpm, ignition == Ignition.RUN)
 		return
 	speed = move_toward(speed, throttle * top_speed, delta * (2.1 if driving else 3.6))
 	if driving:
