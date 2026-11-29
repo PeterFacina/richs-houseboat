@@ -42,6 +42,8 @@ Twenty residents start on connected sidewalks and trails across downtown, the wa
 
 In a debug build, press **Shift+F7** in Solo or as host to toggle the graph overlay. Graph colors distinguish connected components, labels identify mapped stops, brighter lines show active routes and red marks blocked links.
 
+A customer meetup temporarily redirects the original resident along their connected sidewalk graph to a named stop. The host waits at the stop and restores routine planning after the sale, cancellation or expiry. The resident position and animation use the existing replication stream.
+
 Run `res://tests/verify_town_residents.gd` with isolated APPDATA containing `houseboat-144`. The fixture runs twenty simulated minutes and reports journeys, waypoint movement, route recovery, graph connectivity and simulation cost. It also checks face-to-face passing, retargeted animation and late-join state over ENet.
 
 ## Implementation files

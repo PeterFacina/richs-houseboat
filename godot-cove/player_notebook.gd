@@ -107,6 +107,9 @@ func spread(page: Page) -> Array[VBoxContainer]:
 	return [left, Style.page(layout)]
 
 
+var meetup_summary: Label
+
+
 func build_quests() -> void:
 	var sheets := spread(Page.QUESTS)
 	var left := sheets[0]
@@ -132,6 +135,9 @@ func build_quests() -> void:
 		refresh_quest_details())
 	left.add_child(side_row)
 	side_row.hide()
+	meetup_summary = Style.label("", 14, Style.OLIVE)
+	left.add_child(meetup_summary)
+	meetup_summary.hide()
 	var tracker := CheckButton.new()
 	tracker.text = "Track current quest"
 	tracker.button_pressed = track_quest
@@ -242,6 +248,12 @@ func refresh_quest_details() -> void:
 		quest_rewards.text += "\nBig Rich’s Old Fishing Rod"
 	elif quest.id == "story_retire":
 		quest_rewards.text += "\nHouseboat ownership, companion and optional upgrades"
+
+
+func set_meetup_summary(text: String) -> void:
+	if is_instance_valid(meetup_summary):
+		meetup_summary.text = text
+		meetup_summary.visible = not text.is_empty()
 
 
 func set_side_quest(quest: Dictionary, text: String) -> void:

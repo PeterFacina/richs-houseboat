@@ -36,6 +36,21 @@ var place: Button
 var remove: Button
 var batch: Button
 var sell: Button
+const Production = preload("res://warehouse_production.gd")
+const XP = preload("res://progression.gd")
+var supplies: OptionButton
+var buy_supply: Button
+var condition_text: Label
+var growth_bar: ProgressBar
+var water: Button
+var feed: Button
+var pack: OptionButton
+var pack_button: Button
+var last_visual_minute := -1
+var production_sound := AudioStreamPlayer.new()
+const CARE_SOUND = preload("res://deep_river/marina_fuel/click.wav")
+const ACTION_EFFECT = preload("res://warehouse_action_effect.tscn")
+const COMPLETE_SOUND = preload("res://deep_river/marina_fuel/ding.wav")
 var layout_area: VBoxContainer
 var selection := Vector2i(-1, -1)
 var turned := false
@@ -47,6 +62,8 @@ var last_minute := -1
 func setup(game_world: Node) -> void:
 	game = game_world
 	layer = 8
+	add_child(production_sound)
+	production_sound.volume_db = -12.0
 	add_child(panel)
 	panel.hide()
 	build_panel()
@@ -144,10 +161,85 @@ func build_panel() -> void:
 	bottom.add_child(stock_label)
 	sell = action_button("Sell stock", func(): request("sell", int(state().get("stock", 0))))
 	bottom.add_child(sell)
+	build_production_controls()
 	status = ThemeKit.text("", 15, ThemeKit.MUTED)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status.custom_minimum_size.x = 520
 	contents.add_child(status)
+
+
+func build_production_controls() -> void:
+	var shop := HBoxContainer.new()
+	layout_area.add_child(shop)
+	supplies = OptionButton.new()
+	supplies.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for id: String in Production.SUPPLIES:
+		var entry: Array = Production.SUPPLIES[id]
+		supplies.add_item("%s  /  $%d" % [entry[0], entry[1]])
+		supplies.set_item_metadata(supplies.item_count - 1, id)
+	shop.add_child(supplies)
+	buy_supply = action_button("Buy supply", func(): request("supply", supplies.get_selected_metadata()))
+	shop.add_child(buy_supply)
+	supplies.item_selected.connect(func(_index: int): refresh())
+	condition_text = ThemeKit.text("", 15, ThemeKit.NAVY, true)
+	layout_area.add_child(condition_text)
+	growth_bar = ProgressBar.new()
+	growth_bar.custom_minimum_size.y = 18
+	growth_bar.add_theme_stylebox_override("background", ThemeKit.box(Color("#d2dcc6"), Color("#b8c6ad"), 5, 0))
+	growth_bar.add_theme_stylebox_override("fill", ThemeKit.box(Color("#427456"), Color("#34674a"), 5, 0))
+	growth_bar.add_theme_color_override("font_color", ThemeKit.NAVY)
+	growth_bar.show_percentage = false
+	layout_area.add_child(growth_bar)
+	var care := HBoxContainer.new()
+	layout_area.add_child(care)
+	water = action_button("Water plant", func(): request("water", selected_item()))
+	feed = action_button("Fertilize plant", func(): request("feed", selected_item()))
+	care.add_child(water)
+	care.add_child(feed)
+	pack = OptionButton.new()
+	for grade: String in Production.GRADES:
+		pack.add_item(grade)
+	pack.item_selected.connect(func(_index: int): refresh())
+	care.add_child(pack)
+	pack_button = action_button("Package unit", func(): request("pack", [selected_item(), pack.selected]))
+	care.add_child(pack_button)
+
+
+func refresh_production(item: Dictionary, clock: float) -> void:
+	var inventory: Dictionary = game.campaign.ledger.state.warehouse_trade.inventory
+	var supply: String = supplies.get_selected_metadata()
+	buy_supply.disabled = available_money() < int(Production.SUPPLIES[supply][1]) * 100 or int(inventory.get(supply, 0)) >= (1 if supply == "can" else 99)
+	var plant: Dictionary = item.get("plant", {})
+	var packing: bool = item.get("type") == "packer" and moving.is_empty()
+	var tending := not plant.is_empty() and moving.is_empty()
+	water.visible = tending
+	feed.visible = tending
+	growth_bar.visible = tending
+	pack.visible = packing
+	pack_button.visible = packing
+	var raw := Production.unit_key("raw", pack.selected)
+	var sealed := Production.unit_key("pack", pack.selected)
+	pack_button.disabled = int(inventory.get(raw, 0)) < 1
+	condition_text.text = "Supplies    Seeds %d   ·   Soil %d   ·   Watering can %d   ·   Feed %d" % [
+		inventory.get("seed", 0), inventory.get("soil", 0), inventory.get("can", 0), inventory.get("feed", 0)]
+	if packing:
+		condition_text.text = "%s    %d harvested   ·   %d packaged" % [
+			Production.GRADES[pack.selected], inventory.get(raw, 0), inventory.get(sealed, 0)]
+	elif tending:
+		var current := Production.condition(plant, clock)
+		var stage := Production.stage(current.growth)
+		growth_bar.value = current.growth / Production.GROWTH * 100.0
+		condition_text.text = "%s (%d%%)    Water %d%%   ·   Nutrients %d%%   ·   Health %d%%   ·   %s" % [
+			Production.STAGES[stage], growth_bar.value, current.water, current.feed, current.health,
+			"Grow light on" if current.lit else "Low light"]
+		water.disabled = int(inventory.get("can", 0)) < 1 or current.water >= 90.0
+		feed.disabled = int(inventory.get("feed", 0)) < 1 or current.feed >= 90.0
+		var hours := ceili((Production.GROWTH - float(current.growth)) / (60.0 if current.lit else 39.0))
+		batch.text = "Harvest plant" if stage == 5 else "Growing · %dh with care" % hours
+		batch.disabled = stage < 5
+	elif item.get("type") == "pot" and not item.has("ready_at"):
+		batch.text = "Plant seed"
+		batch.disabled = int(inventory.get("seed", 0)) < 1 or int(inventory.get("soil", 0)) < 1
 
 
 func build_grid(size: Vector2i) -> void:
@@ -344,7 +436,36 @@ func place_selected() -> void:
 		refresh()
 
 
+func play_production_feedback(complete: bool) -> void:
+	production_sound.stream = COMPLETE_SOUND if complete else CARE_SOUND
+	production_sound.play()
+
+
+static func animate_transfer(effect: Node3D, message: String, take: bool) -> void:
+	var model := "WateringCan" if message == "Plant watered." else ("Feed" if message == "Plant fertilized." else "Packet")
+	(effect.get_node(model) as Node3D).show()
+	var travel := Vector3(-.36, -.23, 0)
+	if take:
+		travel = Vector3(.45, .24, 0)
+	var animation := effect.create_tween()
+	animation.set_parallel()
+	animation.tween_property(effect, "position", effect.position + travel, .40)
+	animation.tween_property(effect, "rotation:z", .75 if not take else -.28, .40)
+	animation.chain().tween_property(effect, "scale", Vector3.ONE * .01, .18)
+	animation.chain().tween_callback(effect.queue_free)
+
+
 func report(message: String) -> void:
+	var complete := message.begins_with("Harvested ") or message.begins_with("Packaged ")
+	if complete or message in ["Seed planted.", "Plant watered.", "Plant fertilized."]:
+		play_production_feedback(complete)
+		if is_instance_valid(property) and panel.visible:
+			var item: Dictionary = items().get(selected_item(), {})
+			if not item.is_empty():
+				var effect := ACTION_EFFECT.instantiate() as Node3D
+				property.add_child(effect)
+				effect.position = property.tile_center(Warehouse.tile_bounds(item)) + Vector3(.35, 1.1, 0)
+				animate_transfer(effect, message, complete)
 	if panel.visible:
 		status.text = message
 		refresh()
@@ -356,11 +477,13 @@ func _process(_delta: float) -> void:
 	var current: Dictionary = game.campaign.ledger.state.get("properties", {})
 	var minute := floori(game.campaign.ledger.state.work_minutes)
 	var changed := current != known_state
-	if changed:
+	if changed or minute != last_visual_minute:
+		last_visual_minute = minute
 		for site: Node3D in sites.values():
-			if current.get(site.property_id, {}) != known_state.get(site.property_id, {}):
-				site.sync(state_for(site))
-		known_state = current.duplicate(true)
+			if current.has(site.property_id) or known_state.has(site.property_id):
+				site.sync(state_for(site), float(game.campaign.ledger.state.work_minutes))
+		if changed:
+			known_state = current.duplicate(true)
 	if not panel.visible:
 		return
 	var inside: bool = property.inside(game.player.global_position)
@@ -430,9 +553,12 @@ func refresh() -> void:
 			batch.text = "Harvest batch" if timer <= clock else "Growing  /  %d game min" % ceili(timer - clock)
 			batch.disabled = timer > clock or stock + Warehouse.BATCH_YIELD > capacity
 	remove.visible = not item.is_empty() and moving.is_empty()
-	remove.disabled = timer > 0 or (item.get("type") == "rack" and stock > capacity - 6)
+	refresh_production(item, clock)
+	remove.disabled = item.has("plant") or timer > 0 or (item.get("type") == "rack" and stock > capacity - 6)
 	remove.tooltip_text = "Remove without a refund."
-	stock_label.text = "Stock  %d / %d" % [stock, capacity]
+	stock_label.text = "Legacy stock  %d / %d" % [stock, capacity]
+	stock_label.visible = stock > 0 or timer > 0
+	sell.visible = stock > 0
 	sell.text = "Sell stock  /  $%d" % (stock * Warehouse.SALE_PRICE) if stock > 0 else "Sell stock"
 	sell.disabled = stock == 0
 
@@ -458,6 +584,8 @@ func refresh() -> void:
 				button.text = Warehouse.GOODS[tile_item.type].short
 				if finish > 0:
 					button.text = "Ready" if finish <= clock else "Grow"
+				elif tile_item.has("plant"):
+					button.text = "Ready" if Production.stage(Production.condition(tile_item.plant, clock).growth) == 5 else "Grow"
 		var rim := ThemeKit.GOLD if is_selected else color.lightened(.17)
 		button.add_theme_stylebox_override("normal", ThemeKit.box(color, rim, 4, 2))
 		button.add_theme_stylebox_override("hover", ThemeKit.box(color.lightened(.19), rim, 4, 2))
@@ -466,7 +594,11 @@ func refresh() -> void:
 
 func operate_batch() -> void:
 	var id := selected_item()
-	request("harvest" if float(items().get(id, {}).get("ready_at", 0)) > 0 else "start", id)
+	var item: Dictionary = items().get(id, {})
+	if float(item.get("ready_at", 0)) > 0:
+		request("harvest", id)
+	else:
+		request("reap" if item.has("plant") else "plant", id)
 
 
 static func placement_clear(props: Dictionary, area: Rect2i, grid_size: Vector2i, ignore := "") -> bool:
@@ -483,6 +615,8 @@ static func clear_of_player(site: Node3D, area: Rect2i, player_at: Vector3) -> b
 
 
 func perform(peer: int, arguments: Variant) -> void:
+	if game.campaign.crew.is_guest():
+		return
 	if not arguments is Array or arguments.size() != 3 or not arguments[0] is String or not arguments[1] is String:
 		return
 	var site: Node3D = sites.get(arguments[0])
@@ -505,7 +639,10 @@ func perform(peer: int, arguments: Variant) -> void:
 		return
 	var props: Dictionary = current.items
 	var stock := int(current.stock)
+	var clock := float(campaign.ledger.state.work_minutes)
 	match action:
+		"supply", "plant", "water", "feed", "reap", "pack":
+			production_action(site, peer, current, action, value, clock)
 		"place", "move":
 			if not value is Array or value.size() != 4 or not value[0] is String \
 					or not value[1] is int or not value[2] is int or not value[3] is bool:
@@ -529,27 +666,26 @@ func perform(peer: int, arguments: Variant) -> void:
 					campaign.tell(peer, "Move clear of the selected tiles first.", RESULT)
 					return
 			var id := "%d,%d" % [value[1], value[2]]
+			Production.settle_plants(props, clock)
 			var stored: Dictionary = props.get(source, {"type": type})
 			stored.merge({"x": value[1], "z": value[2], "turned": value[3]}, true)
 			props.erase(source)
 			props[id] = stored
+			Production.settle_plants(props, clock)
 			commit(site, peer, current, -cost, "%s placed." % Warehouse.GOODS[type].name)
-		"remove", "start", "harvest":
+		"remove", "harvest":
 			if not value is String or not props.has(value):
 				return
 			var item: Dictionary = props[value]
 			var finish := float(item.get("ready_at", 0))
 			match action:
 				"remove":
-					if finish > 0 or (item.type == "rack" and stock > Warehouse.capacity(props) - 6):
+					if finish > 0 or item.has("plant") or (item.type == "rack" and stock > Warehouse.capacity(props) - 6):
 						return
+					Production.settle_plants(props, clock)
 					props.erase(value)
+					Production.settle_plants(props, clock)
 					commit(site, peer, current, 0, "Item removed.")
-				"start":
-					if item.type != "pot" or finish > 0 or balance < Warehouse.BATCH_COST * 100:
-						return
-					item.ready_at = float(campaign.ledger.state.work_minutes) + Warehouse.BATCH_MINUTES
-					commit(site, peer, current, -Warehouse.BATCH_COST, "Batch started.")
 				"harvest":
 					if item.type != "pot" or finish <= 0 or finish > float(campaign.ledger.state.work_minutes) \
 							or stock + Warehouse.BATCH_YIELD > Warehouse.capacity(props):
@@ -562,6 +698,75 @@ func perform(peer: int, arguments: Variant) -> void:
 				return
 			current.stock = 0
 			commit(site, peer, current, stock * Warehouse.SALE_PRICE, "Sold %d units to the local wholesaler." % stock)
+
+
+func production_action(site: Node3D, peer: int, current: Dictionary, action: String, value: Variant, clock: float) -> void:
+	var market: Dictionary = game.campaign.ledger.state.warehouse_trade
+	var inventory: Dictionary = market.inventory
+	if action == "supply":
+		if not value is String or not Production.SUPPLIES.has(value):
+			return
+		var entry: Array = Production.SUPPLIES[value]
+		if available_money() < int(entry[1]) * 100 or int(inventory.get(value, 0)) >= (1 if value == "can" else 99):
+			return
+		Production.adjust(inventory, value, 1)
+		commit(site, peer, current, -int(entry[1]), "%s added to crew supplies." % entry[0])
+		return
+	if action == "pack":
+		if not value is Array or value.size() != 2 or not value[0] is String or not value[1] is int:
+			return
+		var grade: int = value[1]
+		if grade < 0 or grade >= Production.GRADES.size() or current.items.get(value[0], {}).get("type") != "packer":
+			return
+		var raw := Production.unit_key("raw", grade)
+		if int(inventory.get(raw, 0)) < 1:
+			return
+		Production.adjust(inventory, raw, -1)
+		Production.adjust(inventory, Production.unit_key("pack", grade), 1)
+		commit(site, peer, current, 0, "Packaged one %s unit." % Production.GRADES[grade])
+		return
+	if not value is String or not current.items.has(value):
+		return
+	var item: Dictionary = current.items[value]
+	if item.type != "pot" or item.has("ready_at"):
+		return
+	if action == "plant":
+		if item.has("plant") or int(inventory.get("seed", 0)) < 1 or int(inventory.get("soil", 0)) < 1:
+			return
+		Production.adjust(inventory, "seed", -1)
+		Production.adjust(inventory, "soil", -1)
+		item.plant = Production.plant(clock)
+		item.plant.lit = Production.lit(current.items, item)
+		commit(site, peer, current, 0, "Seed planted.")
+		return
+	if not item.has("plant"):
+		return
+	var plant := Production.condition(item.plant, clock)
+	match action:
+		"water":
+			if int(inventory.get("can", 0)) < 1 or plant.water >= 90.0:
+				return
+			plant.water = 100.0
+			item.plant = plant
+			commit(site, peer, current, 0, "Plant watered.")
+		"feed":
+			if int(inventory.get("feed", 0)) < 1 or plant.feed >= 90.0:
+				return
+			Production.adjust(inventory, "feed", -1)
+			plant.feed = 100.0
+			item.plant = plant
+			commit(site, peer, current, 0, "Plant fertilized.")
+		"reap":
+			if Production.stage(plant.growth) < 5:
+				return
+			var health: float = float(plant.health) + game.campaign.skill_effect(peer, "plant_care")
+			var grade := 2 if health >= 92.0 else (1 if health >= 68.0 else 0)
+			var yield_count := 3 if health >= 60.0 else 2
+			item.erase("plant")
+			Production.adjust(inventory, Production.unit_key("raw", grade), yield_count)
+			market.serial = int(market.serial) + 1
+			XP.award(game.campaign.progression_for(peer), "warehouse_harvest", "warehouse:%d" % int(market.serial))
+			commit(site, peer, current, 0, "Harvested %d %s units." % [yield_count, Production.GRADES[grade]])
 
 
 func commit(site: Node3D, peer: int, current: Dictionary, cash: int, message: String) -> void:

@@ -1,5 +1,7 @@
 extends Node3D
 
+const Production = preload("res://warehouse_production.gd")
+
 const Kit = preload("res://scenery.gd")
 const COLUMNS := 11
 const ROWS := 6
@@ -9,7 +11,9 @@ const GOODS := {
 	"rack": {"name": "Storage rack", "short": "Rack", "cost": 40, "size": Vector2i(2, 1), "description": "Adds 6 units of product storage."},
 	"bench": {"name": "Worktable", "short": "Table", "cost": 25, "size": Vector2i(2, 1), "description": "Furnishes the warehouse with a work surface."},
 	"crate": {"name": "Utility crate", "short": "Crate", "cost": 10, "size": Vector2i(1, 1), "description": "A compact wooden utility crate."},
-	"pot": {"name": "Cannabis planter", "short": "Pot", "cost": 35, "size": Vector2i(1, 1), "description": "Runs one simulated cannabis batch at a time."},
+	"pot": {"name": "Cannabis planter", "short": "Pot", "cost": 35, "size": Vector2i(1, 1), "description": "Holds one plant. Select it to plant, tend or harvest."},
+	"light": {"name": "Grow light", "short": "Light", "cost": 70, "size": Vector2i(1, 1), "description": "Lights nearby planters."},
+	"packer": {"name": "Packaging station", "short": "Pack", "cost": 85, "size": Vector2i(2, 1), "description": "Packages harvested stock by grade."},
 }
 const BATCH_COST := 8
 const BATCH_MINUTES := 20.0
@@ -74,26 +78,31 @@ static func capacity(items: Dictionary) -> int:
 	return total
 
 
-func sync(state: Dictionary) -> void:
+func sync(state: Dictionary, clock := 0.0) -> void:
 	var owned := bool(state.get("owned", false))
 	if owned != last_owned:
 		last_owned = owned
 		ownership_changed.emit(owned)
 	var items: Dictionary = state.get("items", {})
+	var stages := {}
+	for id: String in items:
+		if items[id].has("plant"):
+			stages[id] = Production.stage(Production.condition(items[id].plant, clock).growth)
 	for id: String in rendered_items.keys():
-		if not items.has(id) or model_key(items[id]) != rendered_items[id].key:
+		if not items.has(id) or model_key(items[id], stages.get(id, -1)) != rendered_items[id].key:
 			rendered_items[id].node.queue_free()
 			rendered_items.erase(id)
 	for id: String in items:
 		if not rendered_items.has(id):
-			var item: Dictionary = items[id]
+			var item: Dictionary = items[id].duplicate()
+			item.stage = stages.get(id, -1)
 			var prop := build_item(item)
 			prop.set_meta("warehouse_tile", tile_bounds(item).position)
-			rendered_items[id] = {"key": model_key(item), "node": prop}
+			rendered_items[id] = {"key": model_key(item, item.stage), "node": prop}
 
 
-static func model_key(item: Dictionary) -> Array:
-	return [item.type, item.x, item.z, item.turned, item.get("ready_at", 0)]
+static func model_key(item: Dictionary, growth_stage: int) -> Array:
+	return [item.type, item.x, item.z, item.turned, item.get("ready_at", 0), growth_stage]
 
 
 func build_item(item: Dictionary, parent: Node3D = null) -> StaticBody3D:
@@ -124,6 +133,23 @@ func build_item(item: Dictionary, parent: Node3D = null) -> StaticBody3D:
 			Kit.collider(prop, Vector3(0, .34, 0), Vector3(.95, .68, .75))
 			for z in [-.23, .23]:
 				Kit.box_at(prop, Vector3(0, .36, z), Vector3(.98, .72, .08), steel)
+		"light":
+			Kit.box_at(prop, Vector3(0, .06, 0), Vector3(.8, .12, .65), steel)
+			Kit.box_at(prop, Vector3(0, 1.05, -.28), Vector3(.09, 2.1, .09), steel)
+			Kit.box_at(prop, Vector3(0, 2.05, 0), Vector3(.8, .13, .7), steel)
+			var glow := Kit.paint(Color("#ffe0ad"))
+			glow.emission_enabled = true
+			glow.emission = Color("#ffe0ad")
+			Kit.box_at(prop, Vector3(0, 1.97, 0), Vector3(.6, .035, .5), glow)
+			Kit.collider(prop, Vector3(0, 1.0, 0), Vector3(.8, 2.0, .7))
+		"packer":
+			Kit.box_at(prop, Vector3(0, .8, 0), Vector3(2.5, .12, 1.05), timber)
+			for x in [-1.0, 1.0]:
+				Kit.box_at(prop, Vector3(x, .37, 0), Vector3(.12, .74, .85), steel)
+			Kit.box_at(prop, Vector3(-.45, .98, 0), Vector3(.78, .24, .64), steel)
+			Kit.box_at(prop, Vector3(-.45, 1.16, -.2), Vector3(.78, .14, .20), Kit.paint(Color("#cc8b3e")))
+			Kit.box_at(prop, Vector3(.58, .91, 0), Vector3(.50, .08, .38), Kit.paint(Color("#ddd6b4")))
+			Kit.collider(prop, Vector3(0, .49, 0), Vector3(2.5, .98, 1.05))
 		"pot":
 			var pot := CylinderMesh.new()
 			pot.top_radius = .44
@@ -137,7 +163,10 @@ func build_item(item: Dictionary, parent: Node3D = null) -> StaticBody3D:
 			soil.height = .018
 			Kit.mesh_at(prop, soil, Vector3.UP * .553, Kit.paint(Color("#42362a")))
 			Kit.collider(prop, Vector3.UP * .275, Vector3(.86, .55, .86))
-			if float(item.get("ready_at", 0)) > 0:
+			var growth_stage := int(item.get("stage", -1))
+			if growth_stage >= 0:
+				build_plant(prop, growth_stage)
+			elif float(item.get("ready_at", 0)) > 0:
 				var leaves := Kit.paint(Color("#4e7746"))
 				Kit.box_at(prop, Vector3.UP * .91, Vector3(.045, .74, .045), leaves)
 				for i in 5:
@@ -146,3 +175,29 @@ func build_item(item: Dictionary, parent: Node3D = null) -> StaticBody3D:
 					var sprig := Kit.mesh_at(prop, leaf, Vector3.UP * (.69 + i * .125), leaves)
 					sprig.rotation = Vector3(.16, i * 2.4, .17)
 	return prop
+
+
+func build_plant(parent: Node3D, growth_stage: int) -> void:
+	var plant_root := Node3D.new()
+	parent.add_child(plant_root)
+	plant_root.position.y = .56
+	var leaf := Kit.paint(Color("#507c38") if growth_stage < 4 else Color("#426b39"))
+	var height := .04 + growth_stage * .19
+	Kit.box_at(plant_root, Vector3.UP * height * .5, Vector3(.035, height, .035), leaf)
+	for branch in range(growth_stage * 2):
+		var tier := (float(branch) + 1.0) / (growth_stage * 2 + 1)
+		var blade := BoxMesh.new()
+		blade.size = Vector3(.06 + height * .44, .026, .07 + height * .15)
+		var angle := float(branch) * 2.4
+		var direction := Vector3(cos(angle), 0, sin(angle))
+		var sprig := Kit.mesh_at(plant_root, blade, Vector3.UP * (height * tier) + direction * height * .16, leaf)
+		sprig.rotation = Vector3(0, -angle, .22)
+	if growth_stage >= 4:
+		var bloom := SphereMesh.new()
+		bloom.radius = .09
+		bloom.height = .16
+		bloom.radial_segments = 8
+		bloom.rings = 4
+		Kit.mesh_at(plant_root, bloom, Vector3.UP * height, Kit.paint(Color("#a5ae64")))
+	plant_root.scale = Vector3.ONE * .86
+	plant_root.create_tween().tween_property(plant_root, "scale", Vector3.ONE, .25)

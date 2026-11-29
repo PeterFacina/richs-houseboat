@@ -2,7 +2,7 @@ extends CanvasLayer
 
 const Atlas = preload("res://game_menu_theme.gd")
 const XP = preload("res://progression.gd")
-const COLORS := {"Fishing": Color.SKY_BLUE, "Lawn Care": Color.PALE_GREEN, "Boating": Color.TURQUOISE, "Driving": Color.ORANGE, "Business": Color.PLUM, "Exploration": Color.CORAL}
+const COLORS := {"Fishing": Color.SKY_BLUE, "Lawn Care": Color.PALE_GREEN, "Boating": Color.TURQUOISE, "Driving": Color.ORANGE, "Business": Color.PLUM, "Warehouse": Color.PALE_GREEN, "Exploration": Color.CORAL}
 var game: Node
 var meter := ProgressBar.new()
 var heading := Label.new()

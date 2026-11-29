@@ -26,6 +26,10 @@ var panel: PanelContainer
 var clock_label: Label
 var notice: Label
 var notice_timer: Timer
+var customer_order_ids := PackedInt64Array()
+var resident_ui := preload("res://resident_phone_ui.gd").new()
+const WarehouseProduction = preload("res://warehouse_production.gd")
+const Residents = preload("res://town_residents.gd")
 var clock_timer: Timer
 var screen := "Home"
 var gallery_index := 0
@@ -39,8 +43,8 @@ var icons: Dictionary = {}
 var font := SystemFont.new()
 const PHONE_SIZE := Vector2(292, 504)
 const WEATHER = preload("res://river_weather.gd")
-const APP_NAMES := ["Contacts", "Messages", "Camera", "Weather", "Banking", "Calendar", "Notes"]
-const APP_COLORS := ["#526ba5", "#169354", "#526077", "#277dc7", "#08796e", "#b63855", "#9a6810"]
+const APP_NAMES := ["Contacts", "Messages", "Camera", "Weather", "Banking", "Calendar", "Notes", "Orders"]
+const APP_COLORS := ["#526ba5", "#169354", "#526077", "#277dc7", "#08796e", "#b63855", "#9a6810", "#386f54"]
 const ICON_PATHS := [
 	'<circle cx="12" cy="8" r="3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/>',
 	'<path d="M3 5h18v12H10l-5 4v-4H3z"/><path d="M7 9h10m-10 4h6"/>',
@@ -48,7 +52,8 @@ const ICON_PATHS := [
 	'<path d="M8 18h11a3 3 0 0 0 0-6h-1a5 5 0 0 0-9-2 4 4 0 1 0-1 8zM7 3v2M2 8h2m0-4 1 1"/>',
 	'<path d="m3 9 9-5 9 5zm2 10h14M7 10v6m5-6v6m5-6v6"/>',
 	'<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M4 10h16M8 4v4m8-4v4m-8 6h3m2 0h3m-8 3h3"/>',
-	'<path d="M5 3h14v18H5zm4 5h6m-6 4h6m-6 4h4"/>'
+	'<path d="M5 3h14v18H5zm4 5h6m-6 4h6m-6 4h4"/>',
+	'<path d="M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/>'
 ]
 
 
@@ -94,6 +99,9 @@ func setup(world: Node3D, identity: String) -> void:
 	clock_timer.wait_time = 1.0
 	add_child(clock_timer)
 	clock_timer.timeout.connect(update_clock)
+	clock_timer.timeout.connect(resident_ui.refresh_clock)
+	resident_ui.setup(self)
+	sync_resident_phone()
 	panel.hide()
 
 
@@ -255,8 +263,13 @@ func show_screen(page: String) -> void:
 				contact_row(body, "Shannon Lapping", summary, func(): show_screen("Conversation"))
 				if unread > 0:
 					label(body, "%d unread" % unread, 13)
-			else:
+			build_order_inbox()
+			resident_ui.add_rows(body, "", "Messages")
+			if not contact and active_customer_orders().is_empty() and resident_ui.contacts().is_empty():
 				label(body, "No conversations yet")
+		"Resident thread":
+			resident_ui.build_thread()
+			scroll.set_deferred("scroll_vertical", 100000)
 		"Conversation":
 			if unread > 0:
 				unread = 0
@@ -279,6 +292,8 @@ func show_screen(page: String) -> void:
 			build_banking()
 		"Notes":
 			build_notes()
+		"Orders":
+			build_customer_orders()
 		"Design Preview":
 			build_preview(appearance)
 	var home := button(column, "", func(): show_screen("Home"))
@@ -302,13 +317,24 @@ func show_screen(page: String) -> void:
 
 func build_header(column: VBoxContainer, page: String) -> void:
 	var parent_page := "Messages" if page == "Conversation" else "Home"
+	if page == "Resident thread":
+		parent_page = resident_ui.origin
 	app_back = button(column, parent_page, func(): show_screen(parent_page))
 	app_back.icon = glyph("back", '<path d="m9 3-5 5 5 5"/>', Vector2i(14, 16))
 	app_back.flat = true
 	app_back.custom_minimum_size = Vector2(0, 27)
 	app_back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	app_back.add_theme_color_override("font_color", Color("#93c6ff"))
-	app_title = label(column, "Shannon Lapping" if page == "Conversation" else page, 24)
+	var title_parent: Control = column
+	if page == "Resident thread":
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		column.add_child(row)
+		resident_ui.add_thread_portrait(row)
+		title_parent = row
+	app_title = label(title_parent, "Shannon Lapping" if page == "Conversation" else page, 24)
+	app_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	app_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	app_title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	app_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
@@ -360,15 +386,38 @@ func build_home(appearance: int) -> void:
 		icon.add_theme_stylebox_override("pressed", surface(tile_color.darkened(.18), radius, 6))
 		var caption := label(tile, app, 11)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		if app == "Messages" and unread > 0:
-			var badge := PanelContainer.new()
-			badge.position = Vector2(34, -3)
-			badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			badge.add_theme_stylebox_override("panel", surface(Color("#a62642"), 10, 3))
-			icon.add_child(badge)
-			label(badge, str(unread), 11)
+		set_notification_badge(icon, unread + resident_ui.total_unread() if app == "Messages" else 0)
 	if preview:
 		button(body, "Back to design preview", func(): show_screen("Design Preview"))
+
+
+func set_notification_badge(icon: Button, count: int) -> void:
+	var badge := icon.get_node_or_null("NotificationBadge") as Label
+	if count <= 0:
+		if badge != null:
+			badge.hide()
+		return
+	if badge == null:
+		badge = Label.new()
+		badge.name = "NotificationBadge"
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.add_theme_font_size_override("font_size", 11)
+		badge.add_theme_color_override("font_color", Color.WHITE)
+		badge.add_theme_stylebox_override("normal", surface(Color("#cf243b"), 10, 0))
+		icon.add_child(badge)
+		badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		badge.z_index = 1
+	badge.text = str(count)
+	const HEIGHT := 20.0
+	const OVERHANG := 6.0
+	var width := maxf(HEIGHT, ceilf(badge.get_minimum_size().x) + 11.0)
+	badge.offset_left = OVERHANG - width
+	badge.offset_right = OVERHANG
+	badge.offset_top = -OVERHANG
+	badge.offset_bottom = HEIGHT - OVERHANG
+	badge.show()
 
 
 func app_icon(index: int) -> Texture2D:
@@ -409,6 +458,7 @@ func filter_contacts(results: VBoxContainer, query: String) -> void:
 	if contact and (term.is_empty() or "shannon lapping public works".contains(term)):
 		contact_row(results, "Shannon Lapping", "Public Works", func(): show_screen("Conversation"))
 		count += 1
+	count += resident_ui.add_rows(results, term, "Contacts")
 	var roster: Dictionary = game.campaign.crew.people
 	for peer: Variant in roster:
 		var member := str(roster[peer].name)
@@ -419,7 +469,7 @@ func filter_contacts(results: VBoxContainer, query: String) -> void:
 		var empty := VBoxContainer.new()
 		card(results).add_child(empty)
 		label(empty, "No contacts yet" if term.is_empty() else "No matches", 17)
-		label(empty, "Talk to Shannon at Public Works to add her number." if term.is_empty() else "Try another name or occupation.", 13)
+		label(empty, "Talk to a resident to add their number." if term.is_empty() else "Try another name or occupation.", 13)
 
 
 func contact_row(parent: Control, title: String, detail: String, action := Callable()) -> void:
@@ -545,6 +595,88 @@ func build_banking() -> void:
 		label(line, str(payment.when), 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var amount := label(line, "+$%d" % int(payment.amount), 15)
 		amount.autowrap_mode = TextServer.AUTOWRAP_OFF
+
+
+func sync_resident_phone() -> void:
+	resident_ui.sync()
+	if is_instance_valid(game) and is_instance_valid(game.chart.map):
+		var meetup: Dictionary = game.resident_messages.own_meetup()
+		if meetup.is_empty():
+			game.chart.set_meetup_pin(Vector3.INF, "")
+			game.notebook.set_meetup_summary("")
+		else:
+			var resident: String = Residents.NAMES[int(meetup.index)]
+			game.chart.set_meetup_pin(game.resident_messages.point(meetup), resident)
+			game.notebook.set_meetup_summary("Meet %s · %s" % [resident, meetup.place])
+
+
+func active_customer_orders() -> Dictionary:
+	var result := {}
+	var market = game.warehouse_market
+	var customers: Dictionary = market.market().customers
+	for index in WarehouseProduction.CUSTOMERS.size():
+		var customer: Dictionary = customers.get(WarehouseProduction.CUSTOMERS[index], {})
+		var order: Dictionary = customer.get("order", {})
+		if not order.is_empty() and float(order.deadline) >= market.now():
+			result[index] = order
+	return result
+
+
+func refresh_customer_orders() -> void:
+	if not is_instance_valid(notice):
+		return
+	var active := active_customer_orders()
+	var ids := PackedInt64Array()
+	for index: int in active:
+		var id := int(active[index].id)
+		ids.append(id)
+		if not customer_order_ids.has(id) and not opened and not do_not_disturb:
+			notice.text = "%s  •  New delivery request" % Residents.NAMES[index]
+			notice.show()
+			notice_timer.start(4.0)
+	customer_order_ids = ids
+	if opened and screen in ["Messages", "Orders"]:
+		show_screen(screen)
+
+
+func build_order_inbox() -> void:
+	for index: int in active_customer_orders():
+		contact_row(body, Residents.NAMES[index], "Warehouse delivery request", func(): show_screen("Orders"))
+
+
+func build_customer_orders() -> void:
+	var market = game.warehouse_market
+	var data: Dictionary = market.market()
+	var clock: float = market.now()
+	if data.customers.is_empty():
+		label(body, "No customers yet. Talk to residents after packaging stock.", 15)
+		return
+	for index in WarehouseProduction.CUSTOMERS.size():
+		var id: String = WarehouseProduction.CUSTOMERS[index]
+		if not data.customers.has(id):
+			continue
+		var customer: Dictionary = data.customers[id]
+		var group := VBoxContainer.new()
+		card(body, Color("#244438")).add_child(group)
+		label(group, Residents.NAMES[index], 18)
+		label(group, "%d sales  ·  %d%% satisfaction  ·  %d/10 loyalty" % [customer.sales, customer.satisfaction, customer.get("loyalty", 0)], 13)
+		var order: Dictionary = customer.get("order", {})
+		if not order.is_empty() and float(order.deadline) >= clock:
+			var hours := ceili((float(order.deadline) - clock) / 60.0)
+			label(group, "Can you bring me %d %s packages? %d game hours left." % [
+				order.quantity, WarehouseProduction.GRADES[int(order.grade)], hours], 14)
+			if bool(order.accepted):
+				label(group, "Accepted · meet this resident to deliver", 13)
+			else:
+				button(group, "Accept delivery", accept_customer_order.bind(index, int(order.id)))
+		for entry: Dictionary in customer.get("history", []):
+			label(group, "%s · %d %s · $%d" % [
+				"Delivery" if entry.delivery else "Sale", entry.quantity,
+				WarehouseProduction.GRADES[int(entry.grade)], entry.total], 12)
+
+
+func accept_customer_order(index: int, order: int) -> void:
+	game.campaign.request(game.warehouse_market.ACTION, ["accept", index, order])
 
 
 func build_notes() -> void:

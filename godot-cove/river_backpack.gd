@@ -45,6 +45,8 @@ var hud_available := true
 var hotbar_time := HOTBAR_SECONDS
 var cursor_was_free := true
 var inventory: Control
+var warehouse_stock: Label
+const WarehouseProduction = preload("res://warehouse_production.gd")
 var cards: Array[PanelContainer] = []
 var icons: Array[HotbarIcon] = []
 var slot_labels: Array[Label] = []
@@ -384,6 +386,9 @@ func build_inventory() -> void:
 	quest_items = MenuTheme.text("", 17, MenuTheme.NAVY, true)
 	column.add_child(quest_items)
 	quest_items.hide()
+	warehouse_stock = MenuTheme.text("", 15, MenuTheme.NAVY, true)
+	column.add_child(warehouse_stock)
+	warehouse_stock.hide()
 
 	column.add_child(HSeparator.new())
 	var hotbar_heading := HBoxContainer.new()
@@ -412,6 +417,22 @@ func set_quest_items(count: int) -> void:
 	quest_items.visible = count > 0
 	if quest_items.visible:
 		quest_items.text = "Discarded joint roach  ×%d" % count
+
+
+func set_warehouse_stock(stock: Dictionary) -> void:
+	var summary := PackedStringArray()
+	for id: String in WarehouseProduction.SUPPLIES:
+		if int(stock.get(id, 0)) > 0:
+			summary.append("%s ×%d" % [WarehouseProduction.SUPPLIES[id][0], stock[id]])
+	for grade in WarehouseProduction.GRADES.size():
+		for category in ["raw", "pack"]:
+			var key := WarehouseProduction.unit_key(category, grade)
+			if int(stock.get(key, 0)) > 0:
+				summary.append("%s %s ×%d" % [WarehouseProduction.GRADES[grade],
+					"harvest" if category == "raw" else "package", stock[key]])
+	warehouse_stock.visible = not summary.is_empty()
+	warehouse_stock.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	warehouse_stock.text = "Crew warehouse supplies  ·  " + "   /   ".join(summary)
 
 
 func inventory_card(height: int) -> Button:
