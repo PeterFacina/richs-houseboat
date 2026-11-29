@@ -32,6 +32,22 @@ func verify() -> void:
 		check(not hit.is_empty(), "%s has collision support" % Data.dock_name(index), failures)
 	check(river.region.gateway("road_west_swisha").has("arrival_xz"),
 		"gateway has a constructed destination arrival", failures)
+	# Exercise the same state used by a player actively driving the houseboat. This
+	# catches regressions where containment stops the hull but the UI checks the
+	# wrong travel mode or only a single point on the wide river boundary.
+	game.driving = true
+	game.campaign.captain = game.campaign.crew.my_id()
+	game.vessel.center = Vector3(18800.0, 0.0, 10500.0)
+	game.update_region_gateway()
+	check(game.region_travel_dialog.visible, "upstream boat shows travel prompt before containment", failures)
+	check(game.region_gateway_id == "river_upstream_swisha", "upstream boat selects Swisha gateway", failures)
+	game.region_travel_dialog.hide()
+	game.region_gateway_id = ""
+	game.vessel.center = Vector3(20300.0, 0.0, 12600.0)
+	game.update_region_gateway()
+	check(game.region_travel_dialog.visible, "downstream boat shows travel prompt before containment", failures)
+	check(game.region_gateway_id == "river_downstream_chalk_river_labs",
+		"downstream boat selects Chalk River gateway", failures)
 	if failures.is_empty():
 		print("REGION_RUNTIME_VERIFY PASS terrain=136 landings=5")
 		quit(0)

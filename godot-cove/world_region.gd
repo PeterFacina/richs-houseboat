@@ -73,11 +73,29 @@ func gateway_near(point: Vector2, mode: String) -> Dictionary:
 	if full_world:
 		return {}
 	for entry: Dictionary in gateways:
-		if str(entry.get("mode", "")) != mode or not entry.has("position_xz"):
+		if str(entry.get("mode", "")) != mode:
+			continue
+		var radius := float(entry.get("trigger_radius", 60.0))
+		if entry.has("trigger_line_xz"):
+			var raw_line: Array = entry.trigger_line_xz
+			for index in range(raw_line.size() - 1):
+				var start := Vector2(float(raw_line[index][0]), float(raw_line[index][1]))
+				var finish := Vector2(float(raw_line[index + 1][0]), float(raw_line[index + 1][1]))
+				if Geometry2D.get_closest_point_to_segment(point, start, finish).distance_squared_to(point) \
+						<= radius * radius:
+					return entry
+		if entry.has("trigger_segment_xz"):
+			var raw_segment: Array = entry.trigger_segment_xz
+			if raw_segment.size() >= 2:
+				var start := Vector2(float(raw_segment[0][0]), float(raw_segment[0][1]))
+				var finish := Vector2(float(raw_segment[1][0]), float(raw_segment[1][1]))
+				if Geometry2D.get_closest_point_to_segment(point, start, finish).distance_squared_to(point) \
+						<= radius * radius:
+					return entry
+		if not entry.has("position_xz"):
 			continue
 		var raw: Array = entry.position_xz
 		var position := Vector2(float(raw[0]), float(raw[1]))
-		var radius := float(entry.get("trigger_radius", 60.0))
 		if point.distance_squared_to(position) <= radius * radius:
 			return entry
 	return {}
