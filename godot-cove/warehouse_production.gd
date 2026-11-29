@@ -7,7 +7,7 @@ const GRADES := ["Standard", "Select", "Reserve"]
 const PRICES := [13, 17, 22]
 const SUPPLIES := {
 	"seed": ["Seeds", 5], "soil": ["Potting soil", 3],
-	"can": ["Watering can", 18], "feed": ["Plant feed", 4],
+	"can": ["Watering can", 18], "feed": ["Fertilizer", 4],
 }
 # Stable identifiers follow the resident model slots, including in old saves.
 const CUSTOMERS := [

@@ -60,6 +60,10 @@ var ambient := false
 var appearance_scale := 1.0
 
 
+const WarehouseTools = preload("res://warehouse_hand_tools.gd")
+var warehouse_models := {}
+
+
 func setup(display_name: String, color_index: int, outfit := Color.TRANSPARENT, pedestrian := false) -> void:
 	ambient = pedestrian
 	if ambient:
@@ -347,6 +351,14 @@ func update_shared_actions(animation: Dictionary, delta: float) -> void:
 		shared_tool_pose = shared_tool_pose.interpolate_with(target, blend) if shared_tool_active else target
 		tool_grip = global_transform * shared_tool_pose
 	shared_tool_active = animation.has("tool_pose")
+	var warehouse_tool: String = animation.get("warehouse_tool", "")
+	if shared_tool_active and not warehouse_tool.is_empty() and not warehouse_models.has(warehouse_tool):
+		warehouse_models[warehouse_tool] = WarehouseTools.build(self, warehouse_tool)
+	for name: String in warehouse_models:
+		var model: Node3D = warehouse_models[name]
+		model.visible = shared_tool_active and name == warehouse_tool
+		if model.visible:
+			model.transform = shared_tool_pose
 	for index in 2:
 		var side := float(index * 2 - 1)
 		var key := "left" if index == 0 else "right"

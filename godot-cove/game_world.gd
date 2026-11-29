@@ -360,6 +360,7 @@ func _ready() -> void:
 		quest_debugger.setup(self, campaign)
 	add_child(properties)
 	properties.setup(self)
+	backpack.set_warehouse_stock(campaign.ledger.state.warehouse_trade.inventory)
 	add_child(warehouse_market)
 	warehouse_market.setup(self)
 	resident_messages.setup(self)
@@ -603,6 +604,10 @@ func _input(event: InputEvent) -> void:
 			return
 	if pause_menu.visible:
 		return
+	if backpack.inventory.visible and event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_B:
+		close_backpack()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE \
 			and not teleport_dialog.visible and not menu_blocks_play():
 		pause_menu.open()
@@ -697,6 +702,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			or backpack.inventory.visible or cheats.visible:
 		return
 	var context := control_context()
+	if event is InputEventJoypadButton and event.pressed and context in [Backpack.ControlContext.FOOT, Backpack.ControlContext.FISHING] and not aboard() and play_input():
+		match event.button_index:
+			JOY_BUTTON_X:
+				interact_pressed = true
+				return
+			JOY_BUTTON_Y:
+				open_backpack()
+				return
+			JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
+				cycle_hotbar(-1 if event.button_index == JOY_BUTTON_LEFT_SHOULDER else 1)
+				return
 	if context in [Backpack.ControlContext.FLIGHT, Backpack.ControlContext.MOWING]:
 		if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F4:
 			change_draw_distance()
@@ -855,6 +871,13 @@ func _physics_process(delta: float) -> void:
 	var idle_interrupted := interact_pressed or rod_pressed or pen_use_pressed or pen_drop_pressed
 	campaign.run_shortcuts(has_input and not flying and mower.rider == null and marina_cars.active < 0)
 	has_input = play_input()
+	if has_input and not Input.get_connected_joypads().is_empty() and control_context() in [Backpack.ControlContext.FOOT, Backpack.ControlContext.FISHING] and not aboard():
+		var pad := Input.get_connected_joypads()[0]
+		var look := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
+		if look.length() > .18:
+			yaw -= look.x * delta * 2.4
+			pitch = clampf(pitch - look.y * delta * 2.1, -1.38, 1.38)
+			update_view()
 	update_ignition(delta, has_input)
 	var use_cabin: bool = has_input and not flying and mower.rider == null and marina_cars.active < 0 and aboard() and not vessel.skiff and not driving and absf(vessel.speed) <= 1.20
 	use_cabin = use_cabin and not campaign.marina_fuel.is_local_holder()
@@ -1157,6 +1180,20 @@ func close_backpack() -> void:
 		Input.mouse_mode = backpack_mouse_mode
 
 
+func cycle_hotbar(direction: int) -> void:
+	var start := backpack.shortcuts.find(backpack.equipped)
+	if start < 0:
+		start = -1 if direction > 0 else 0
+	for step in range(1, backpack.shortcuts.size() + 1):
+		var slot := posmod(start + step * direction, backpack.shortcuts.size())
+		var gear: int = backpack.shortcuts[slot]
+		if gear == Backpack.NONE or not backpack.gear_available(gear):
+			continue
+		backpack.flash_slot(slot)
+		equip_gear(Backpack.NONE if gear == backpack.equipped else gear)
+		return
+
+
 func equip_gear(gear: int) -> void:
 	if gear == backpack.equipped or (cabin.busy() and (gear == Backpack.PEN or backpack.equipped == Backpack.PEN)):
 		return
@@ -1169,7 +1206,11 @@ func equip_gear(gear: int) -> void:
 			return
 		release_line()
 	standing_idle.tick(0.0, false, false)
+	var old_warehouse_tool: String = Backpack.WAREHOUSE_GEAR.get(backpack.equipped, "")
+	var warehouse_tool: String = Backpack.WAREHOUSE_GEAR.get(gear, "")
 	backpack.set_equipped(gear)
+	if old_warehouse_tool != warehouse_tool:
+		campaign.request(properties.ACTION, ["", "equip_tool", warehouse_tool])
 	if is_instance_valid(campaign.crew) and not campaign.story.repair_tool().is_empty():
 		var tool := campaign.story.repair_tool() if gear == Backpack.REPAIR else ""
 		campaign.request(RichStory.ACTION, [RichStory.NPC_ID, "", "tool:" + tool])
@@ -1195,6 +1236,11 @@ func can_use_fuel() -> bool:
 
 
 func move_on_foot(delta: float, walk: Vector3, jump: bool) -> void:
+	if play_input() and not Input.get_connected_joypads().is_empty() and control_context() in [Backpack.ControlContext.FOOT, Backpack.ControlContext.FISHING] and not aboard():
+		var pad := Input.get_connected_joypads()[0]
+		var stick := Vector3(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X), 0, Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
+		if stick.length() > .18:
+			walk = (walk + stick.rotated(Vector3.UP, yaw)).limit_length(1.0)
 	var regional_before := player.global_position
 	if campaign.crew.mode != "solo":
 		cheats.flight.button_pressed = false
@@ -2245,6 +2291,7 @@ func capture_crew_pose() -> Dictionary:
 	if in_aircraft(): data.seat = "heli"
 	data.merge(cabin.visual_packet(), true)
 	data.merge(campaign.crewplay.hand_packet(), true)
+	data.merge(properties.hand_packet(), true)
 	if rig.visible:
 		data.rod_pose = eye.global_transform.affine_inverse() * rig.rod.global_transform
 		data.rod_crank = rig.reel_angle

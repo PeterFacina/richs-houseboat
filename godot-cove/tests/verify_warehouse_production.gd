@@ -25,6 +25,20 @@ func buy(build: Node, supply: String) -> void:
 			return
 
 
+func aim_at_planter(game: Node3D, feet: Vector3, target: Vector3) -> void:
+	game.player.global_position = feet
+	game.player.reset_physics_interpolation()
+	var direction: Vector3 = (target - game.eye.global_position).normalized()
+	game.yaw = atan2(-direction.x, -direction.z)
+	game.pitch = asin(direction.y)
+	game.update_view()
+
+
+func use_planter(game: Node3D) -> void:
+	game.properties.update_tool_view(1.0)
+	check(game.campaign.local_interact() and not game.properties.panel.visible, "Interacts without opening Build Mode")
+
+
 func exercise() -> void:
 	if not "houseboat-production-" in OS.get_user_data_dir().to_lower() or FileAccess.file_exists(Ledger.SAVE):
 		quit(2)
@@ -61,45 +75,83 @@ func exercise() -> void:
 	build.request("place", ["pot", 2, 2, false])
 	build.request("place", ["light", 2, 1, false])
 	build.request("place", ["packer", 4, 1, false])
-	build.select_tile(Vector2i(2, 2))
-	build.batch.pressed.emit()
-	var planted: Dictionary = build.items().get("2,2", {}).get("plant", {})
+	build.close()
+	var planter := site.to_global(site.tile_center(Rect2i(2, 2, 1, 1)) + Vector3.UP * .36)
+	var feet := planter + Vector3(1.45, -.21, .24)
+	aim_at_planter(game, feet, planter)
+	await process_frame
+	await process_frame
+	await physics_frame
+	await physics_frame
+	check(build.hint().contains("Plant seed"), "Empty planter shows a direct plant prompt")
+	use_planter(game)
+	var planted: Dictionary = build.state_for(site).items["2,2"].get("plant", {})
 	if planted.is_empty():
-		push_error("Seed did not plant through Build Mode")
+		push_error("Seed did not plant through direct interaction")
 		quit(1)
 		return
 	var neglected := Production.condition(planted, float(planted.at) + Production.GROWTH)
 	check(Production.stage(neglected.growth) < 5 and neglected.health < 90.0, "Neglect slows growth and reduces plant health")
 	check(planted.lit and market.market().inventory.seed == 0 and market.market().inventory.soil == 0,
 		"Planting consumes its supplies and detects the placed light")
-	build.request("reap", "2,2")
-	check(build.items()["2,2"].has("plant"), "Early harvest rejected")
-	build.water.pressed.emit()
-	build.feed.pressed.emit()
+	var can_slot: int = game.backpack.shortcuts.find(game.Backpack.WATERING_CAN)
+	check(can_slot >= 0 and game.backpack.gear_available(game.Backpack.FERTILIZER), "Purchased tools are visible in the backpack and hotbar")
+	aim_at_planter(game, feet, planter)
+	await physics_frame
+	await physics_frame
+	build.perform(game.campaign.crew.my_id(), [site.property_id, "physical_water", "2,2"])
+	check(build.state_for(site).items["2,2"].plant.water == 85.0, "Host rejects watering without equipped gear")
+	game.equip_gear(game.backpack.shortcuts[can_slot])
+	var ready: Dictionary = build.focused_plant(site)
+	check(ready.get("action") == "water", "Watering can activates the contextual action")
+	use_planter(game)
+	build.update_tool_view(.30)
+	check(build.tool_view.visible and build.tool_models.can.visible and absf(build.tool_view.rotation.z) > .3,
+		"Accepted watering displays the animated held can")
+	check(game.capture_crew_pose().get("warehouse_tool") == "can", "Watering animation is included in the crew pose")
+	check(build.state_for(site).items["2,2"].plant.water == 100.0, "Watering restores the existing water condition")
+	await capture("watering")
+	game.equip_gear(game.Backpack.FERTILIZER)
+	use_planter(game)
+	check(build.state_for(site).items["2,2"].plant.feed == 100.0 and market.market().inventory.feed == 2,
+		"Fertilizing updates nutrients and consumes one bag")
+	build.perform(game.campaign.crew.my_id(), [site.property_id, "physical_feed", "2,2"])
+	check(market.market().inventory.feed == 2, "Repeat fertilizing preserves inventory and condition")
+	var saved := Ledger.new()
+	check(saved.load_file() and saved.state.properties[site.property_id].items["2,2"].plant.feed == 100.0
+		and saved.state.warehouse_trade.inventory.feed == 2 and saved.state.warehouse_trade.inventory.can == 1,
+		"Plant care and shared tools survive reload")
 	for day in range(1, 4):
 		ledger.state.work_minutes += Production.DAY
-		build.refresh()
-		var plant: Dictionary = build.items()["2,2"].plant
-		var condition := Production.condition(plant, ledger.state.work_minutes)
-		check(Production.stage(condition.growth) > 0, "Calendar advances the plant stage")
 		if day < 3:
-			build.water.pressed.emit()
-			build.feed.pressed.emit()
+			game.equip_gear(game.Backpack.WATERING_CAN)
+			use_planter(game)
+			game.equip_gear(game.Backpack.FERTILIZER)
+			use_planter(game)
 		await process_frame
 		await process_frame
-		var model_key: Array = site.rendered_items["2,2"].key
-		check(model_key.back() == Production.stage(condition.growth), "Rendered stage follows the campaign clock")
-	check(build.batch.text == "Harvest plant" and not build.batch.disabled, "Plant UI shows readiness")
+		var plant: Dictionary = build.state_for(site).items["2,2"].plant
+		var condition := Production.condition(plant, ledger.state.work_minutes)
+		check(site.rendered_items["2,2"].key.back() == Production.stage(condition.growth),
+			"Rendered stage follows the campaign clock")
+	game.equip_gear(game.Backpack.NONE)
+	check(build.hint().contains("Harvest"), "Mature planter shows a harvest prompt")
 	await capture("plant")
-	build.batch.pressed.emit()
+	use_planter(game)
 	var inventory: Dictionary = market.market().inventory
-	check(not build.items()["2,2"].has("plant") and inventory.get("raw_2", 0) == 3, "Harvest converts one mature plant into graded stock")
+	check(not build.state_for(site).items["2,2"].has("plant") and inventory.get("raw_2", 0) == 3,
+		"Direct harvest converts one mature plant into graded stock")
+	aim_at_planter(game, feet, planter + Vector3.UP * 4.0)
+	check(game.campaign.local_interact() and build.panel.visible, "Looking away opens Build Mode")
+	build.set_aiming(false)
 	build.select_tile(Vector2i(4, 1))
 	build.pack.select(2)
 	for i in 3:
 		build.pack_button.pressed.emit()
 	check(inventory.get("raw_2", -1) == 0 and inventory.get("pack_2", 0) == 3, "Station converts available stock to same-grade packages")
 	build.close()
+	game.pitch = -.07
+	game.update_view()
 	game.town_residents.residents[0].feet = game.player.global_position + Vector3.FORWARD
 	var cash := ledger.wallet_cents()
 	var day := floori(market.now() / Production.DAY)
@@ -216,6 +268,9 @@ func exercise_network(game: Node3D, site: Node3D) -> void:
 	check(snapshots.back().properties[site.property_id].items.size() == 3 and
 		snapshots.back().warehouse_trade.customers.rick.history.size() == 3,
 		"ENet snapshot shares warehouse equipment, stock and customer history")
+	var effects: Array[String] = []
+	guest.warehouse_acted.connect(func(_peer: int, _site: String, action: String, _at: Vector3):
+		effects.append(action))
 	var feet: Vector3 = game.town_residents.residents[1].feet
 	var expected: Vector3 = game.player.global_position - Vector3(3, 0, 0)
 	game.town_residents.residents[1].feet = expected
@@ -234,12 +289,29 @@ func exercise_network(game: Node3D, site: Node3D) -> void:
 		"ENet guest discovers a resident through a host-validated conversation")
 	check(not campaign.snapshot_for(host.my_id()).progression.self.get("resident_phone", {}).get("contacts", {}).has("tyler"),
 		"Resident contacts are private to the acting profile")
-	for supply in ["seed", "soil"]:
+	var planter: Vector3 = site.to_global(site.tile_center(Rect2i(2, 2, 1, 1)))
+	var plant_feet := planter + Vector3(-1.55, .15, .15)
+	guest.pose.rpc_id(1, plant_feet, 0.0, false, {})
+	check(await until(func() -> bool: return host.last_pose(guest.my_id()).get("at") == plant_feet), "Guest approaches the planter")
+	for supply in ["seed", "soil", "feed"]:
 		guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "supply", supply])
-	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "plant", "2,2"])
+	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_plant", "2,2"])
 	check(await until(func() -> bool:
-		return snapshots.back().properties[site.property_id].items["2,2"].has("plant")),
-		"Guest planting commands update the host and replicate the plant checkpoint")
+		return snapshots.back().properties[site.property_id].items["2,2"].has("plant") and effects.has("plant")),
+		"Guest planting replicates the checkpoint and the interaction effect")
+	guest.order.rpc_id(1, game.properties.ACTION, ["", "equip_tool", "can"])
+	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_water", "2,2"])
+	guest.order.rpc_id(1, game.properties.ACTION, ["", "equip_tool", "feed"])
+	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_feed", "2,2"])
+	guest.order.rpc_id(1, game.properties.ACTION, [site.property_id, "physical_feed", "2,2"])
+	check(await until(func() -> bool:
+		return effects.has("feed") and snapshots.back().properties[site.property_id].items["2,2"].plant.feed == 100.0),
+		"Guest plant care replicates the host state and effects")
+	check(effects.count("water") == 1 and effects.count("feed") == 1
+		and int(market.market().inventory.get("feed", 0)) == 0 and int(snapshots.back().warehouse_trade.inventory.get("feed", 0)) == 0,
+		"Host applies each successful tool action once")
+	guest.pose.rpc_id(1, expected, 0.0, false, {})
+	check(await until(func() -> bool: return host.last_pose(guest.my_id()).get("at") == expected), "Guest returns to the customer")
 	results.clear()
 	var cash: int = campaign.ledger.wallet_cents()
 	guest.order.rpc_id(1, market.ACTION, sale)

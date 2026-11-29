@@ -6,12 +6,13 @@ const Kit = preload("res://scenery.gd")
 const COLUMNS := 11
 const ROWS := 6
 const CELL := 2.6
+const PLANT_TARGET_LAYER := 1 << 19
 
 const GOODS := {
 	"rack": {"name": "Storage rack", "short": "Rack", "cost": 40, "size": Vector2i(2, 1), "description": "Adds 6 units of product storage."},
 	"bench": {"name": "Worktable", "short": "Table", "cost": 25, "size": Vector2i(2, 1), "description": "Furnishes the warehouse with a work surface."},
 	"crate": {"name": "Utility crate", "short": "Crate", "cost": 10, "size": Vector2i(1, 1), "description": "A compact wooden utility crate."},
-	"pot": {"name": "Cannabis planter", "short": "Pot", "cost": 35, "size": Vector2i(1, 1), "description": "Holds one plant. Select it to plant, tend or harvest."},
+	"pot": {"name": "Cannabis planter", "short": "Pot", "cost": 35, "size": Vector2i(1, 1), "description": "Holds one plant. Look at it outside Build Mode to interact."},
 	"light": {"name": "Grow light", "short": "Light", "cost": 70, "size": Vector2i(1, 1), "description": "Lights nearby planters."},
 	"packer": {"name": "Packaging station", "short": "Pack", "cost": 85, "size": Vector2i(2, 1), "description": "Packages harvested stock by grade."},
 }
@@ -98,6 +99,7 @@ func sync(state: Dictionary, clock := 0.0) -> void:
 			item.stage = stages.get(id, -1)
 			var prop := build_item(item)
 			prop.set_meta("warehouse_tile", tile_bounds(item).position)
+			prop.set_meta("warehouse_item", id)
 			rendered_items[id] = {"key": model_key(item, item.stage), "node": prop}
 
 
@@ -166,6 +168,14 @@ func build_item(item: Dictionary, parent: Node3D = null) -> StaticBody3D:
 			var growth_stage := int(item.get("stage", -1))
 			if growth_stage >= 0:
 				build_plant(prop, growth_stage)
+				var target := Area3D.new()
+				target.collision_layer = PLANT_TARGET_LAYER
+				target.collision_mask = 0
+				target.monitoring = false
+				target.monitorable = false
+				prop.add_child(target)
+				var height := .12 + growth_stage * .19
+				Kit.collider(target, Vector3.UP * (.55 + height * .5), Vector3(.48, height, .48))
 			elif float(item.get("ready_at", 0)) > 0:
 				var leaves := Kit.paint(Color("#4e7746"))
 				Kit.box_at(prop, Vector3.UP * .91, Vector3(.045, .74, .045), leaves)

@@ -1069,6 +1069,7 @@ func receive_result(text: String, at_site: int, to_boat: bool) -> void:
 
 func changed(persist := true) -> void:
 	game.phone.sync_resident_phone()
+	game.backpack.set_warehouse_stock(ledger.state.warehouse_trade.inventory)
 	houseboat.set_modern_design(ledger.state.get("modern_houseboat", false))
 	story.sync_world()
 	if houseboat.restoration_model != null:
@@ -2028,6 +2029,7 @@ func sync_guest(data: Dictionary, new_dock: int, new_captain: int, change: int) 
 	ledger.state = data
 	game.phone.sync_resident_phone()
 	if previous_trade != data.warehouse_trade:
+		game.backpack.set_warehouse_stock(data.warehouse_trade.inventory)
 		game.phone.refresh_customer_orders()
 	story.normalize()
 	select_craft(data.craft, maxi(new_dock, 0))

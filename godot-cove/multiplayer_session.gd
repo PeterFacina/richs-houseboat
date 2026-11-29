@@ -11,6 +11,7 @@ signal weather_received(state: Dictionary, minute: float)
 signal result_received(message: String, board_at: int, use_boat: bool)
 signal rich_heard(line_id: String, toward: Vector3)
 signal member_left(peer: int)
+signal warehouse_acted(peer: int, site: String, action: String, at: Vector3)
 signal region_received(bundle: Dictionary)
 
 const Avatar = preload("res://crew_avatar.gd")
@@ -233,6 +234,11 @@ func share_state(state: Dictionary, dock: int, captain: int, revision: int) -> v
 
 
 @rpc("authority", "call_remote", "reliable")
+func warehouse_action(peer: int, site: String, action: String, at: Vector3) -> void:
+	warehouse_acted.emit(peer, site, action, at)
+
+
+@rpc("authority", "call_remote", "reliable")
 func result(message: String, board_at: int, use_boat: bool) -> void:
 	result_received.emit(message, board_at, use_boat)
 
@@ -317,6 +323,9 @@ func pose(position: Vector3, turn: float, onboard: bool, animation: Dictionary) 
 		var pose: Variant = animation.get(key)
 		if pose is String and pose in ["relaxed", "fist", "shaft", "carry", "hold", "pinch", "bottle", "can"]:
 			visual[key] = pose
+	var warehouse_tool: Variant = animation.get("warehouse_tool")
+	if warehouse_tool is String and warehouse_tool in ["can", "feed"]:
+		visual.warehouse_tool = warehouse_tool
 	var tool: Variant = animation.get("tool")
 	for key in ["sprint", "crouch", "eye_drop", "crouch_tuck"]:
 		var weight: Variant = animation.get(key)
