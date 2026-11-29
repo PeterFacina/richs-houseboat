@@ -101,6 +101,11 @@ func exercise() -> void:
 	site.advance(.9, game.player.global_position, true, ledger.state.work_minutes)
 	site.advance(.2, game.player.global_position, true, ledger.state.work_minutes)
 	check(employee.visible and employee.prop.visible, "Stock employee poses with a work prop")
+	game.player.global_position = site.to_global(Vector3(-.40, .04, -3.8))
+	game.eye.look_at(employee.avatar.global_position + Vector3.UP * 1.42)
+	check(shop.employee_focus() == employee and shop.hint().contains("Jamie")
+		and game.campaign.local_interact(), "Stock employee offers context-aware dialogue")
+	await capture_frame("stock-employee")
 	var stop: Vector3 = employee.global_position
 	var direction: Vector3 = (site.to_global(employee.route[1]) - stop).normalized()
 	check(not employee.path_clear(stop + direction * .2, stop + direction * .62, []),
