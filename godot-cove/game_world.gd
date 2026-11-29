@@ -395,7 +395,7 @@ func _ready() -> void:
 	for car in marina_cars.cars:
 		movable.append(car.get_rid())
 	town_residents.setup(river.town_walkways.pedestrian_edges, river.waterfront_walk,
-		river.pedestrian_entries, river.ground_height, movable)
+		river.ground_height, movable)
 	campaign.story.setup_transport()
 	safety.setup(self)
 	hud.add_child(pause_menu)
@@ -520,6 +520,11 @@ func build_tension_display() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if OS.is_debug_build() and is_instance_valid(town_residents) and event is InputEventKey \
+			and event.pressed and not event.echo and event.shift_pressed and event.physical_keycode == KEY_F7:
+		town_residents.toggle_route_debug()
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(quest_debugger) and quest_debugger.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -993,7 +998,7 @@ func tick_residents(delta: float) -> void:
 				var pose: Dictionary = crew.last_pose(peer)
 				if not pose.is_empty():
 					peers.append(pose)
-	town_residents.tick(delta, campaign.ledger.state.work_minutes, eye, clock, peers,
+	town_residents.tick(delta, eye, peers,
 		not crew.is_guest(), campaign.remote_ship.get("pedestrians", PackedVector3Array()))
 
 
