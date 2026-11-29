@@ -30,10 +30,10 @@ static func version_text(release: Dictionary = {}) -> String:
 	return "Game PR #%d" % number if number > 0 else "Game PR #—"
 
 
-static func show_popup(parent: Node) -> void:
+static func show_popup(parent: Node, on_back: Callable) -> bool:
 	var releases := release_history()
 	if releases.is_empty():
-		return
+		return false
 	var overlay := Control.new()
 	overlay.name = "GameReleasePopup"
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -73,7 +73,10 @@ static func show_popup(parent: Node) -> void:
 			line.add_theme_color_override("font_color", MenuTheme.NAVY)
 			line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			entries.add_child(line)
-	var button := MenuTheme.button("Continue", &"MainAction", "play", 50)
+	var button := MenuTheme.button("Back", &"MainAction", "back", 50)
 	content.add_child(button)
-	button.pressed.connect(func(): overlay.queue_free())
+	button.pressed.connect(func():
+		overlay.queue_free()
+		on_back.call())
 	button.call_deferred("grab_focus")
+	return true
