@@ -146,13 +146,17 @@ func verify_avatar(index: int) -> void:
 	var meshes := avatar.model.find_children("*", "MeshInstance3D", true, false)
 	var textured := 0
 	var transparent := 0
+	var eyes_masked := false
 	for mesh: MeshInstance3D in meshes:
 		for surface in mesh.mesh.get_surface_count():
 			var material := mesh.get_active_material(surface) as StandardMaterial3D
 			if material and material.albedo_texture:
 				textured += 1
 				transparent += int(material.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED)
+				if str(mesh.name).ends_with("high-poly"):
+					eyes_masked = material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	check(textured >= 9 and transparent >= 2, name + " skin and cutout materials")
+	check(eyes_masked, name + " eye material preserves the cornea cutout")
 	var arm := rig.find_bone("upperarm_l")
 	var calf := rig.find_bone("calf_l")
 	var idle := rig.get_bone_pose_rotation(arm)
