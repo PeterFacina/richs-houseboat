@@ -531,8 +531,9 @@ func refresh() -> void:
 	var area := Rect2i(selection, Warehouse.footprint(type, turned))
 	var can_place := placement_clear(props, area, property.grid_size, moving) and \
 		clear_of_player(property, area, game.player.global_position)
-	place.text = "Place item" if not moving.is_empty() else "Buy & place"
-	place.disabled = not can_place or (moving.is_empty() and available_money() < int(Warehouse.GOODS[type].cost) * 100)
+	var prepaid := int(game.campaign.ledger.state.warehouse_trade.inventory.get(type, 0)) > 0
+	place.text = "Place item" if not moving.is_empty() else ("Place from stock" if prepaid else "Buy & place")
+	place.disabled = not can_place or (moving.is_empty() and not prepaid and available_money() < int(Warehouse.GOODS[type].cost) * 100)
 	catalog.disabled = not moving.is_empty()
 	move.visible = not moving.is_empty() or not item.is_empty()
 	move.text = "Cancel move" if not moving.is_empty() else "Move"
@@ -543,7 +544,7 @@ func refresh() -> void:
 	if aiming:
 		var item_label: String = str(Warehouse.GOODS[type].name)
 		if moving.is_empty():
-			item_label += "  $%d" % Warehouse.GOODS[type].cost
+			item_label += "  ·  In stock" if prepaid else "  $%d" % Warehouse.GOODS[type].cost
 		aim_help.text = item_label + "   |   Click Place   ·   R Rotate   ·   Scroll Select   ·   Tab Catalog   ·   Esc Exit"
 		if not item.is_empty() and moving.is_empty():
 			aim_help.text = str(Warehouse.GOODS[item.type].name) + "   |   Right-click Manage   ·   Tab Catalog   ·   Esc Exit"
@@ -713,7 +714,9 @@ func perform(peer: int, arguments: Variant) -> void:
 				return
 			var type: String = props[source].type if action == "move" else value[0]
 			var area := Rect2i(Vector2i(value[1], value[2]), Warehouse.footprint(type, value[3]))
-			var cost: int = Warehouse.GOODS[type].cost if action == "place" else 0
+			var inventory: Dictionary = campaign.ledger.state.warehouse_trade.inventory
+			var prepaid := action == "place" and int(inventory.get(type, 0)) > 0
+			var cost: int = Warehouse.GOODS[type].cost if action == "place" and not prepaid else 0
 			if balance < cost * 100 or not placement_clear(props, area, site.grid_size, source):
 				return
 			var players: Array = campaign.crew.people.keys()
@@ -730,6 +733,8 @@ func perform(peer: int, arguments: Variant) -> void:
 			stored.merge({"x": value[1], "z": value[2], "turned": value[3]}, true)
 			props.erase(source)
 			props[id] = stored
+			if prepaid:
+				Production.adjust(inventory, type, -1)
 			Production.settle_plants(props, clock)
 			commit(site, peer, current, -cost, "%s placed." % Warehouse.GOODS[type].name)
 		"remove", "harvest":

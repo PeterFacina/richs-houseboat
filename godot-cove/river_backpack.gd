@@ -457,6 +457,9 @@ func set_warehouse_stock(stock: Dictionary) -> void:
 	for id: String in WarehouseProduction.SUPPLIES:
 		if int(stock.get(id, 0)) > 0:
 			summary.append("%s ×%d" % [WarehouseProduction.SUPPLIES[id][0], stock[id]])
+	for id: String in ["crate", "rack", "bench"]:
+		if int(stock.get(id, 0)) > 0:
+			summary.append("%s ×%d" % [preload("res://warehouse_property.gd").GOODS[id].name, stock[id]])
 	for grade in WarehouseProduction.GRADES.size():
 		for category in ["raw", "pack"]:
 			var key := WarehouseProduction.unit_key(category, grade)

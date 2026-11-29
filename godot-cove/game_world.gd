@@ -43,7 +43,7 @@ const SWIM_ENTRY_DEPTH := 1.16
 const SWIM_EXIT_DEPTH := .95
 const SWIM_FEET_DEPTH := 1.22
 enum Fishing { READY, CASTING, WAITING, BITE, FIGHT, RETRIEVING, NET_READY, LANDING, DISPLAY, RELEASING }
-enum ChartDestination { MARINA, SWISHA, CHALK_RIVER, LAMURE, BOAT, PINE, BIRCH, CAMP, HELIPAD, CEMETERY, SKI, YARD }
+enum ChartDestination { MARINA, SWISHA, CHALK_RIVER, LAMURE, BOAT, PINE, BIRCH, CAMP, HELIPAD, CEMETERY, SKI, YARD, HARDWARE }
 const TELEPORT_NAMES := {
 	ChartDestination.MARINA: "Deep River Marina",
 	ChartDestination.SWISHA: "Swisha Dam",
@@ -97,6 +97,7 @@ var cabin: Cabin
 var trophy: Trophy
 var properties := preload("res://property_management.gd").new()
 var resident_messages := preload("res://resident_messages.gd").new()
+var hardware_shop := preload("res://hardware_shop.gd").new()
 var warehouse_market := preload("res://warehouse_market.tscn").instantiate()
 var skill_screen := preload("res://progression_screen.tscn").instantiate()
 var campaign: Campaign
@@ -168,6 +169,7 @@ var teleport_destination: ChartDestination
 var can_return_to_boat := false
 var swimming := false
 var target_index := -1
+var hardware_guidance := false
 var rod_pressed := false
 var interact_pressed := false
 var tennis: TennisMatch
@@ -363,6 +365,8 @@ func _ready() -> void:
 	backpack.set_warehouse_stock(campaign.ledger.state.warehouse_trade.inventory)
 	add_child(warehouse_market)
 	warehouse_market.setup(self)
+	add_child(hardware_shop)
+	hardware_shop.setup(self)
 	resident_messages.setup(self)
 	for site: Node3D in river.property_sites:
 		properties.register_site(site)
@@ -579,6 +583,11 @@ func _input(event: InputEvent) -> void:
 	if properties.panel.visible:
 		properties.build_input(event)
 		return
+	if hardware_shop.panel.visible:
+		if event.is_action_pressed(&"ui_cancel") and not hardware_shop.confirmation.visible:
+			hardware_shop.close()
+			get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(warehouse_market.panel) and warehouse_market.panel.visible:
 		return
 	if is_instance_valid(campaign) and campaign.boats_menu.visible:
@@ -695,7 +704,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif event.physical_keycode == KEY_F4:
 				change_draw_distance()
 		return
-	if properties.panel.visible or warehouse_market.panel.visible or notebook.visible or story_offer.visible:
+	if properties.panel.visible or hardware_shop.panel.visible or warehouse_market.panel.visible or notebook.visible or story_offer.visible:
 		return
 	if skill_screen.panel.visible or campaign.boats_menu.visible or pause_menu.visible or fish_guide.visible \
 			or teleport_dialog.visible or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
@@ -769,6 +778,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_1, KEY_2, KEY_3, KEY_4:
 				var place := int(event.physical_keycode - KEY_1)
 				if chart.visible and place < river.meta.places.size():
+					set_hardware_guidance(false)
 					target_index = place
 				return
 			KEY_R:
@@ -1044,6 +1054,8 @@ func _physics_process(delta: float) -> void:
 	update_tennis(delta, has_input and get_window().has_focus())
 	camera_motion.update(eye, player, delta, camera_mode(),
 		ground_motion.length() if grounded_motion else 0.0, sprint_blend, crouch_camera_blend)
+	river.hardware.advance(delta, player.global_position, hardware_shop.open_now())
+	hardware_shop.advance()
 	update_hud()
 	if not tennis.active:
 		campaign.mark_world()
@@ -1143,7 +1155,7 @@ func _process(delta: float) -> void:
 
 
 func menu_blocks_play() -> bool:
-	return phone.opened or chart.visible or fish_guide.visible or notebook.visible or story_offer.visible or properties.panel.visible or (is_instance_valid(warehouse_market.panel) and warehouse_market.panel.visible) or skill_screen.panel.visible \
+	return phone.opened or chart.visible or fish_guide.visible or notebook.visible or story_offer.visible or properties.panel.visible or hardware_shop.panel.visible or (is_instance_valid(warehouse_market.panel) and warehouse_market.panel.visible) or skill_screen.panel.visible \
 		or pause_menu.visible or backpack.inventory.visible or cheats.visible or campaign.controls_blocked() \
 		or (is_instance_valid(region_travel_dialog) and region_travel_dialog.visible) \
 		or (is_instance_valid(quest_debugger) and quest_debugger.panel.visible)
@@ -2450,6 +2462,7 @@ func notebook_input(event: InputEvent) -> void:
 	elif chart.visible and key in [KEY_1, KEY_2, KEY_3, KEY_4]:
 		var place := int(key - KEY_1)
 		if place < river.meta.places.size():
+			set_hardware_guidance(false)
 			target_index = place
 	else:
 		return
@@ -2617,6 +2630,9 @@ func make_waypoints() -> void:
 	chart.add_waypoint(ChartDestination.SKI, "Mount Martin / ski trail", "Mount Martin",
 		"Mount Martin / ski trail", "Arrive at the trail toward Grouse Park.",
 		regions.ski, Vector2(-166, 41), Color("#526d4d"))
+	chart.add_waypoint(ChartDestination.HARDWARE, "Home Hardware", "Home Hardware", "Home Hardware Building Centre",
+		"Highway 17 West · Customer parking", river.hardware.gps, Vector2(-83, -36), Color("#ae292e"), false, 1,
+		MenuTheme.icon("pack"), "Set GPS")
 	chart.add_waypoint(ChartDestination.BOAT, "Return to boat", "Boat",
 		"Return to boat", "Rejoin the boat at its current position.",
 		vessel.center, Vector2.ZERO, MenuTheme.BLUE, true)
@@ -2653,7 +2669,17 @@ func teleport_blocker() -> String:
 	return ""
 
 
+func set_hardware_guidance(enabled: bool) -> void:
+	hardware_guidance = enabled
+	chart.waypoints[ChartDestination.HARDWARE].travel_caption = "Clear GPS" if enabled else "Set GPS"
+
+
 func ask_to_teleport(destination: ChartDestination) -> void:
+	if destination == ChartDestination.HARDWARE:
+		set_hardware_guidance(not hardware_guidance)
+		target_index = -1
+		close_chart()
+		return
 	var blocker := teleport_blocker()
 	chart.set_status(blocker)
 	if not blocker.is_empty():
@@ -2945,7 +2971,9 @@ func update_hud() -> void:
 			elif can_mount_mower():
 				instruction.text = "E  Mount lawn mower"
 	if play_input() and clock >= note_until and mower.rider == null and marina_cars.active < 0:
-		var property_hint: String = properties.hint()
+		var property_hint: String = hardware_shop.hint()
+		if property_hint.is_empty():
+			property_hint = properties.hint()
 		if not property_hint.is_empty():
 			instruction.text = property_hint
 		else:
@@ -2957,11 +2985,14 @@ func update_hud() -> void:
 		if not fuel_hint.is_empty():
 			instruction.text = fuel_hint
 	var meetup := resident_messages.own_meetup()
-	backpack.waypoint.visible = (target_index >= 0 or not meetup.is_empty()) and not piloting
+	backpack.waypoint.visible = (hardware_guidance or target_index >= 0 or not meetup.is_empty()) and not piloting
 	if backpack.waypoint.visible:
 		var target: Vector3
 		var destination: String
-		if meetup.is_empty():
+		if hardware_guidance:
+			target = river.hardware.gps
+			destination = "Home Hardware"
+		elif meetup.is_empty():
 			target = river.point(target_index)
 			destination = river.meta.places[target_index].name
 		else:

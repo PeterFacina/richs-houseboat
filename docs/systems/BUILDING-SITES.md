@@ -7,3 +7,12 @@ Use the reflective storefront openings in [deep_river_storefront_glazing.gd](../
 Give adjoining materials a clean joint. For example, use a single exposed foundation course below the brick rather than stacking two shells with coincident faces. Use existing scans and materials where they suit the finish. Keep parking markings separate from pavement collision. Give shared stall and hatch boundaries one owner, clip hatch strokes inside their borders and check their full widths for intersections.
 
 Inspect the site from overhead and at eye level in Godot. Check curb cuts, walkways, ramps, entrances and collision transitions along the travel path and across it. Include the actual checks and any outstanding driving or walking acceptance in the review handoff.
+
+
+## Home Hardware Building Centre
+
+The Highway 17 site replaces map footprints `504846991`, `504846989`, and `ms-1271` for the store and two lumber sheds. The site has two terrain-following driveways and a pedestrian apron. The map destination places the player in customer parking. The yard uses the same surface and collision systems as existing commercial sites.
+
+Checkout uses the host campaign clock and shared funds. The can, soil, and fertilizer go into the existing supply stock. Prepaid crates, racks, and worktables are consumed by warehouse placement before the catalog charges for another item. Timber and parts go into the existing construction ledger. The separate warehouse supply interface still carries fictional production stock.
+
+Use the rendered `res://tests/verify_home_hardware.gd` fixture with isolated APPDATA containing `houseboat-hardware-`. Set `HOUSEBOAT_HARDWARE_CAPTURES` to an existing directory to capture the site and checkout.
