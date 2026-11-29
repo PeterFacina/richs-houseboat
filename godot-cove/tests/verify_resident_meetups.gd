@@ -86,6 +86,9 @@ func exercise() -> void:
 	check(game.phone.resident_ui.total_unread() == 0 and game.phone.app_title.text == town.NAMES[index],
 		"Opening conversation updates unread state and identifies the resident")
 	var offer_id := int(offer_message.id)
+	await process_frame
+	await process_frame
+	check(game.phone.app_title.size.x > 70, "Conversation header leaves space for the resident name")
 	await capture("thread")
 	game.phone.resident_ui.action("accept", id, offer_id)
 	game.phone.resident_ui.action("accept", id, offer_id)

@@ -333,6 +333,8 @@ func build_header(column: VBoxContainer, page: String) -> void:
 		resident_ui.add_thread_portrait(row)
 		title_parent = row
 	app_title = label(title_parent, "Shannon Lapping" if page == "Conversation" else page, 24)
+	app_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	app_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	app_title.autowrap_mode = TextServer.AUTOWRAP_OFF
 	app_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
