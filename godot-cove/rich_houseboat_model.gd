@@ -105,12 +105,12 @@ func build(hull: PhysicsBody3D, on_blocks: bool) -> void:
 		wheel.ring_segments = 8
 		Kit.mesh_at(self, wheel, Vector3(0, 1.69, -2.25), dark).rotation.x = PI / 2.0
 		var engine := preload("res://outboard.gd").new()
-		engine.position = Vector3(0, .55, 6.73)
+		engine.position = Vector3(0, .55, 8.95)
 		add_child(engine)
 		var cover := variant("engine", false)
-		Kit.box_at(cover, Vector3(.18, 1.39, 6.78), Vector3(.34, .33, .39), stripe).rotation.z = -.28
+		Kit.box_at(cover, Vector3(.18, 1.39, 9.01), Vector3(.34, .33, .39), stripe).rotation.z = -.28
 		var fitted := variant("engine", true)
-		Kit.box_at(fitted, Vector3(.0, 1.34, 6.56), Vector3(.24, .048, .045), aluminum)
+		Kit.box_at(fitted, Vector3(.0, 1.34, 8.77), Vector3(.24, .048, .045), aluminum)
 
 
 func wall(at: Vector3, size: Vector3, material: Material) -> void:
@@ -197,6 +197,10 @@ func build_aft_deck(wood: Material, dark: Material, alloy: Material) -> void:
 	Kit.collider(body, Vector3(0, .67, 8.04), Vector3(BEAM, .16, 2.72))
 	for z: float in [6.82, 7.60, 8.38, 9.16]:
 		Kit.beam(self, Vector3(-1.39, .48, z), Vector3(1.39, .48, z), .11, dark)
+	# Aft transom and two clamping pads carry the outboard at the end of the pontoons.
+	Kit.box_at(self, Vector3(0, .48, 8.90), Vector3(1.36, .34, .16), wood)
+	for x: float in [-.23, .23]:
+		Kit.box_at(self, Vector3(x, .66, 8.84), Vector3(.14, .08, .20), alloy)
 	for side: float in [-1.0, 1.0]:
 		Kit.beam(self, Vector3(side * 1.23, .48, 6.75), Vector3(side * 1.23, .48, 9.28), .11, dark)
 		var spot := SpotLight3D.new()
@@ -225,6 +229,13 @@ func build_aft_deck(wood: Material, dark: Material, alloy: Material) -> void:
 		Kit.beam(bbq, Vector3(.48, 1.42, z), Vector3(1.20, 1.42, z), .014, alloy)
 	var handle := Kit.beam(bbq, Vector3(.48, 1.51, 7.96), Vector3(1.20, 1.51, 7.96), .025, alloy)
 	handle.name = "BarbecueHandle"
+	# Front-mounted gas control knob with a visible position mark.
+	var knob := cylinder(bbq, Vector3(.84, 1.20, 7.935), .057, .055, 10, black)
+	knob.rotation.x = PI * .5
+	Kit.box_at(bbq, Vector3(.84, 1.20, 7.895), Vector3(.016, .016, .014), alloy)
+	# Short hinge barrels make the hinged lid read as a functional marine grill.
+	for x: float in [.61, 1.07]:
+		Kit.beam(bbq, Vector3(x, 1.385, 8.57), Vector3(x, 1.385, 8.64), .025, alloy)
 	for x: float in [.52, 1.16]:
 		var wheel := TorusMesh.new()
 		wheel.inner_radius = .045

@@ -99,7 +99,8 @@ func _ready() -> void:
 			coast_response = 1.55
 			wake_spread = .33
 			wake_peak_speed = 6.2
-		fuel_filler = FuelTank.build(self, fuel_tank_mount(), "RESERVE" if uses_battery() else "FUEL")
+		fuel_filler = FuelTank.build(self, fuel_tank_mount(), "RESERVE" if uses_battery() else "FUEL",
+			motor_mount() + Vector3(-.24, .49, .30) if restoration_design else Vector3.ZERO)
 		build_controls()
 		motor = Outboard.new()
 		motor.position = motor_mount()
@@ -177,7 +178,7 @@ func uses_battery() -> bool:
 
 
 func motor_mount() -> Vector3:
-	return Vector3(0, .30, 2.11) if skiff else Vector3(0, .55, 6.72)
+	return Vector3(0, .30, 2.11) if skiff else (Vector3(0, .55, 8.95) if restoration_design else Vector3(0, .55, 6.72))
 
 
 func motor_size() -> float:
